@@ -84,7 +84,7 @@ Publish the numbers with the scans, the number of cases and urgent cases, whethe
 
 ## Decision rule
 
-**Proposed, not yet approved.** The maintainer should approve or change this before any labels are written, and not change it after:
+Approved by the maintainer on 2026-11-30, before any labels were written. It is frozen: do not change it after labelling starts, and do not tune the system prompt against the labelled set and then quote the score.
 
 1. AI misses no more urgent findings than severity-only, in total.
 2. Zero dangerous dismissals.
