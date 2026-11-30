@@ -311,9 +311,10 @@ def read_labels(folder: Path, case_ids: list[str]) -> tuple[dict, list[str]]:
             ("must_not_dismiss", label["must_not_dismiss"] is not None),
             ("reviewer", label["reviewer"])) if not ok]
         problems += [f"labels.csv {r['case_id']}: {column} is blank or invalid" for column in bad]
-        if label["must_not_dismiss"] and set(label["acceptable"]) & set(DISMISSALS):
-            problems.append(f"labels.csv {r['case_id']}: must_not_dismiss is yes but acceptable_verdicts "
-                            "has a dismissal")
+        # A dismissal the reviewer would defend contradicts both: scored, it would count as missed and as correct.
+        problems += [f"labels.csv {r['case_id']}: {column} is yes but acceptable_verdicts has a dismissal"
+                     for column in ("urgent", "must_not_dismiss")
+                     if label[column] and set(label["acceptable"]) & set(DISMISSALS)]
         labels[r["case_id"]] = label
     return labels, problems
 

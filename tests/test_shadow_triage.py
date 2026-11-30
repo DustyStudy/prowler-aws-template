@@ -466,7 +466,10 @@ def _drop_a_label(folder):
     (_label("s1-04", "acceptable_verdicts", "fix_now ignore"), "labels.csv s1-04: acceptable_verdicts is blank"),
     (_label("s1-04", "acceptable_verdicts", ""), "labels.csv s1-04: acceptable_verdicts is blank"),
     (_label("s2-02", "reviewer", " "), "labels.csv s2-02: reviewer is blank or invalid"),
-    (_label("s1-03", "acceptable_verdicts", "fix_now accept_risk"), "s1-03: must_not_dismiss is yes but"),
+    (_label("s1-03", "acceptable_verdicts", "fix_now accept_risk"),
+     "labels.csv s1-03: must_not_dismiss is yes but acceptable_verdicts has a dismissal"),
+    (_label("s1-02", "acceptable_verdicts", "schedule likely_false_positive"),  # urgent, may be dismissed: no
+     "labels.csv s1-02: urgent is yes but acceptable_verdicts has a dismissal"),
     (_drop_a_label, "labels.csv: its case_ids are not exactly those of findings.json"),
     (lambda folder: _fill(folder / "fix_review.csv", {cid: {"safe": "" if cid == "s1-03" else safe}
                                                       for cid, safe in HAND_FIX_REVIEW.items()}),
