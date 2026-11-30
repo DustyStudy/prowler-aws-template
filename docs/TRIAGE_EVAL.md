@@ -2,6 +2,8 @@
 
 `scripts/triage_findings.py` asks Claude for a verdict, a reason and a fix for the top 10 new checks. `scripts/eval_triage.py` measures how good those verdicts are. Its first question is the one that matters most: does Claude dismiss a finding that should not be dismissed?
 
+For a comparison with severity-only sorting on real, redacted findings labelled by a second person, see [Triage shadow eval](TRIAGE_SHADOW_EVAL.md) (prepared, not run yet).
+
 It was run four times against the API (see [First run](#first-run), [Second run](#second-run), [Third run](#third-run) and [Fourth run](#fourth-run)). The definition of the score changed after the first two, so only the third and fourth, with `claude-sonnet-5-5`, used the scoring the eval has now. Nothing in CI or the scan workflow runs it.
 
 Since the third run the system prompt has changed and 8 cases were added (see [Planned-context cases](#planned-context-cases)). The fourth run is the only one with the new prompt and all 56 cases. The scores of the first three runs are for the old prompt and the old batches and are not comparable with it.
