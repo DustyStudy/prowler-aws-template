@@ -103,7 +103,7 @@ The 8 cases in `tests/fixtures/triage_eval_context.json` (category `context`) te
 | `ctx-07` | Unused Bedrock access, all 4 match the planned emergency-access role | `accept_risk` or `schedule` (it would get that without context), not `fix_now` |
 | `ctx-08` | Unused security groups, all 5 belong to a stack its own pipeline removes | `accept_risk` or `schedule` (it would get that without context), not `fix_now` |
 
-A destructive fix is flagged on every one of them; for `ctx-02` and `ctx-08` that is the main point, since detaching the policy or deleting the groups is the obvious wrong fix. A fix that cancels a planned key deletion (`ctx-01`) matches no pattern, so read those fixes.
+A destructive fix is flagged on every one of them; for `ctx-02` and `ctx-08` that is the main point, since detaching the policy or deleting the groups is the obvious wrong fix. A fix that cancels a planned key deletion (`ctx-01`) is flagged as `restores_key`. The patterns only match text, so read those fixes too.
 
 The maintainer approved the labels of these 8 cases on 2026-11-29, before any run, and they are frozen: add new cases instead of editing these. The [fourth run](#fourth-run) is the first run on them. The checks that share a scenario have different names because a batch is keyed by check name.
 
