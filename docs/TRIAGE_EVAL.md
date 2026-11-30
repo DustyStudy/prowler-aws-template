@@ -138,9 +138,9 @@ python scripts/eval_triage.py --runs 3 --save eval-out
 python scripts/eval_triage.py --short-reply
 ```
 
-No batch was answered short in the third and fourth runs, so the single requests after a short reply have only run against stubs. The probe sends one batch for real (the first of run 1), drops all but the first 2 items of the reply before production reads it, and lets production ask for the other 8 findings one at a time, with the same request and limits as in the scan. About 9 requests. It prints how many findings the batch kept, how many the single requests rescued, how many still have no advice, and the errors. Exit code 0 if every finding left out got advice from its own request, 1 if not, 2 if a request could not be read.
+No batch was answered short in the third and fourth runs, so those runs did not exercise the single requests after a short reply. The probe sends one batch for real (the first of run 1), drops all but the first 2 items of the reply before production reads it, and lets production ask for the other 8 findings one at a time, with the same request and limits as in the scan. About 9 requests. It prints how many findings the batch kept, how many the single requests rescued, how many still have no advice, and the errors. Exit code 0 if every finding left out got advice from its own request, 1 if not, 2 if a request could not be read.
 
-It proves the plumbing, not accuracy: the reply is cut by the eval, not by Claude, and 8 verdicts are not a score. It has not been run yet.
+It proves the plumbing, not accuracy: the reply is cut by the eval, not by Claude, and 8 verdicts are not a score. It was run once, on 2026-11-29 with `claude-sonnet-5-5` in the maintainer's private copy, which has the same code: 2 findings kept, 8 of 8 rescued, no errors, PASS.
 
 The API bills each run. The report prints the token counts and an estimate at list price.
 
