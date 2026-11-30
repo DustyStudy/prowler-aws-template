@@ -41,7 +41,7 @@ credentials.
 - `scripts/eval_triage.py --short-reply`: a probe, run by hand, of the
   requests that follow a short reply. It cuts one real batch reply to 2
   items and reports whether the single requests bring back the rest. It
-  scores nothing and has not been run yet.
+  scores nothing. One live run passed in the maintainer's private copy.
 - The warning for opening access also matches explicit openings other than
   `0.0.0.0/0`, `::/0` and `AdministratorAccess`: a public ACL, a public
   access block turned off or deleted, `--publicly-accessible`, an image or
