@@ -5,7 +5,8 @@ Usage: send_report_email.py <reports_dir>
   prowler-<account>.ocsf.json and prowler-<account>.html.
 
 Env: REPORT_EMAIL, REPORT_FROM_EMAIL (optional, defaults to REPORT_EMAIL), ACCOUNTS (JSON list), ACCOUNT_NAMES (JSON object id -> name),
-     SCAN_RESULT, RUN_DATE, RUN_URL, REPORTS_BUCKET
+     SCAN_RESULT, RUN_DATE, RUN_URL, REPORTS_BUCKET,
+     TRIAGE_FILE (optional, defaults to triage/triage.json; the "new since the last scan" section is left out if missing)
 """
 
 import base64
@@ -22,6 +23,15 @@ from pathlib import Path
 SEVERITIES = ["Critical", "High", "Medium", "Low"]
 SEV_COLORS = {"Critical": "#7a1c1c", "High": "#c0392b", "Medium": "#d68910", "Low": "#5d6d7e"}
 SES_MAX_BYTES = 40_000_000  # SES v2 limit for the whole raw message, after base64
+EXPOSURE_LEVELS = ["Hygiene", "Weakens defence", "Direct exposure"]  # Jev score 0-2, see triage_findings.py
+MAX_NEW_CHECKS = 10
+RISKY_REASONS = {  # reason codes from triage_findings.risky(): text patterns, not a review of the fix
+    "destructive": "deletes or detaches something",
+    "opens_access": "may open access",
+    "restores_key": "brings back a key or secret that was disabled or set to be deleted",
+    "overwrites_policy": "replaces a whole policy",
+    "stops_logging": "stops or reduces logging or monitoring",
+}
 
 
 def summarize(ocsf_path: Path) -> dict:
@@ -41,6 +51,62 @@ def summarize(ocsf_path: Path) -> dict:
         "by_sev": by_sev,
         "top": top,
     }
+
+
+def triage_section(path: Path, names: dict) -> str:
+    """HTML for the findings that are new since the last scan, from triage_findings.py's triage.json."""
+    if not path.is_file():
+        return ""
+    triage = json.loads(path.read_text(encoding="utf-8"))
+    groups = triage["groups"]
+    title = "<h3 style='margin-top:24px'>New since the last scan</h3>"
+    if not groups:
+        return title + "<p>No new findings.</p>"
+
+    items = []
+    for g in groups[:MAX_NEW_CHECKS]:
+        level = EXPOSURE_LEVELS[min(2, max(0, round(g["exposure"])))] if g["exposure"] is not None else g["severity"]
+        accounts = ", ".join(names.get(a) or a for a in g["accounts"])
+        paid = " &middot; <i>fix likely needs a paid service</i>" if (g["paid"] or 0) > 0.7 else ""
+        advice = g.get("claude")
+        # Files written before the declined, unanswered and risky fields existed render as they did.
+        reasons = [RISKY_REASONS[code] for code in (advice or {}).get("risky") or [] if code in RISKY_REASONS]
+        warning = (
+            f"<div style='margin-top:4px;padding:6px;border:2px solid #c0392b;color:#c0392b'><b>Warning:</b> "
+            f"this fix {' and '.join(reasons)}. It may break access or destroy data or evidence. "
+            f"Review it before running.</div>"
+            if reasons
+            else ""
+        )
+        advice_html = (
+            f"<br><b>{html.escape(advice['verdict'].replace('_', ' '))}:</b> {html.escape(advice['reason'])}{warning}"
+            f"<pre style='background:#f4f4f4;padding:6px;white-space:pre-wrap'>{html.escape(advice['fix'])}</pre>"
+            if advice
+            else "<br><i>Claude declined to advise on this finding. Its text may contain instructions, "
+            "so read it in the report.</i>"
+            if g.get("declined")
+            else "<br><i>Claude gave no advice on this finding.</i>"
+            if g.get("unanswered")
+            else ""
+        )
+        items.append(
+            f"<li><b>{html.escape(str(level))}</b> {html.escape(g['check'])} &times;{g['count']} "
+            f"<span style='color:#999'>({html.escape(accounts)})</span>{paid}{advice_html}</li>"
+        )
+    more = len(groups) - len(items)
+    intro = f"{sum(g['count'] for g in groups)} new failed findings in {len(groups)} checks. " + (
+        "Ranked by Jev (TypeSafe), an automated classifier; treat the order as a hint."
+        if triage["ranked"]
+        else "Listed by Prowler severity."
+    )
+    if triage.get("advised"):
+        intro += " Verdicts and fixes are from Claude, given masked findings; check a fix before running it."
+    if not triage["baseline"]:
+        intro += " There was no earlier scan to compare with, so every finding counts as new."
+    return (
+        f"{title}<p>{intro}</p><ol style='margin:0'>{''.join(items)}</ol>"
+        + (f"<p style='color:#999'>and {more} more checks.</p>" if more else "")
+    )
 
 
 def main() -> None:
@@ -95,6 +161,12 @@ def main() -> None:
             safe_name = "".join(c if c.isalnum() or c in "-_" else "-" for c in names.get(acct, "account"))
             attachments.append((f"prowler-{safe_name}-{acct}-{run_date}.html", report.read_bytes()))
 
+    try:
+        new_findings = triage_section(Path(os.environ.get("TRIAGE_FILE") or "triage/triage.json"), names)
+    except Exception as err:  # a bad triage file must not stop the email
+        print(f"Skipping the new-findings section: {err}", file=sys.stderr)
+        new_findings = ""
+
     header = "".join(f"<th style='text-align:right'>{s}</th>" for s in SEVERITIES)
     body = f"""<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222">
 <p>Prowler scan for <b>{run_date}</b> ({html.escape(os.environ.get('SCAN_RESULT', ''))}).
@@ -104,6 +176,7 @@ Counts are failed findings, excluding muted ones.</p>
 <th style="text-align:right">Muted</th><th style="text-align:right">Passed</th></tr>
 {''.join(rows)}
 </table>
+{new_findings}
 {'<h3 style="margin-top:24px">Critical and high findings</h3>' + ''.join(details) if details else '<p>No critical or high findings.</p>'}
 <p style="margin-top:24px">The full HTML report for each account is attached. The CSV, OCSF and compliance files are in
 <code>s3://{bucket}/reports/{run_date}/</code>.<br>

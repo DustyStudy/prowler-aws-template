@@ -1,0 +1,15 @@
+{
+  "note": "Example. Copy this file to config/triage-context.json and edit it. Planned changes the triage job may tell Claude about (scripts/triage_findings.py). A rule applies only to the checks it lists and matches a new finding by exactly one of: role (exact IAM role name) or tag (exact key and value). Only the rule's note and the number of matching findings are sent. Anyone who can set a tag or create a role in an account can make a finding match, so keep each rule to the checks it is meant for and remove it when the change is done.",
+  "rules": [
+    {
+      "checks": ["iam_role_administratoraccess_policy"],
+      "role": "example-breakglass",
+      "note": "example-breakglass is the planned break-glass role: for people only, created on purpose with AdministratorAccess."
+    },
+    {
+      "checks": ["kms_cmk_not_deleted_unintentionally"],
+      "tag": {"key": "Project", "value": "example-teardown"},
+      "note": "Tagged Project=example-teardown: a key of a test stack that was torn down on purpose. Its deletion is planned."
+    }
+  ]
+}

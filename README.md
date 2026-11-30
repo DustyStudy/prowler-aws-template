@@ -33,6 +33,7 @@ Every org account ── ProwlerScan role (read-only; StackSet, auto-deploys to 
 | `terraform/org-roles/` | **management** account | StackSet → `ProwlerScan` in every member account, plus the management account itself |
 | `.github/workflows/prowler-scan.yml` | – | Discovers accounts, scans each in parallel (max 5), uploads reports |
 | `config/mutelist.example.yaml` | – | Copy to `config/mutelist.yaml` to mute accepted findings |
+| `config/triage-context.example.json` | – | Copy to `config/triage-context.json` to tell the optional Claude triage about planned changes |
 
 ## Get your own copy
 
@@ -44,8 +45,9 @@ gh repo create <your-org>/prowler-aws --private --template DustyStudy/prowler-aw
 
 Keep your copy **private**. Scan results are never committed, but anyone who can read the
 repo's Actions runs sees each account's severity counts (job summary), Prowler's run log
-and, with email enabled, the full reports as one-day artifacts. The repo variables also
-reveal your account IDs.
+and, with email enabled, the full reports and the triage result (new checks, the accounts
+they failed in, any advice) as one-day artifacts, plus the 30-day seen-findings list
+(hashed finding IDs, listed per account ID). The repo variables also reveal your account IDs.
 
 ## Prerequisites
 
@@ -157,6 +159,7 @@ Each account's job summary shows failed findings by severity.
 
 After each run, the `email` job sends one message with:
 - A table of failed findings per account, not counting muted ones.
+- The findings that are new since the last scan, grouped by check (see [below](#new-findings-ranked-by-jev-optional)).
 - The critical and high checks.
 - Each account's HTML report attached.
 
@@ -172,6 +175,43 @@ The SES account stays in sandbox mode, which can send only to verified addresses
 
 1. Also set `report_from_email` in `terraform.tfvars` and apply. Click the verification link sent to that address too.
 2. `gh variable set REPORT_FROM_EMAIL --body "$(terraform -chdir=terraform/scanner output -raw report_from_email)"`
+
+### New findings, ranked by Jev (optional)
+
+Whenever `REPORT_EMAIL` is set, the `triage` job compares each scan with the last one and lists the failed findings that were not there before, grouped by check. It needs no API key: without one, the new findings are listed by Prowler severity. The email shows the first 10 checks and counts the rest.
+
+Each run keeps a `seen-findings` list as a 30-day artifact, and the next run reads it. The list holds hashed finding IDs, listed per account ID, so it shows your account IDs to anyone who can read the repo's Actions runs. With no earlier list, every finding counts as new.
+
+> **Warning:** Jev (`api.typesafe.ai`) and Claude (`api.anthropic.com`) are commercial services outside your AWS boundary. Do not set either secret for GovCloud, CUI, or any scan data you are not allowed to send to them. The masking described below is partial.
+
+To rank the new findings by how directly an attacker could use them, add a [TypeSafe](https://docs.typesafe.ai) API key:
+
+```sh
+gh secret set TYPESAFE_API_KEY
+```
+
+- The job sends [Jev](https://docs.typesafe.ai/api) one record per new check, taken from one of its new findings: check name, title, severity, resource type, status text and risk text.
+- Before sending, the finding's resource names and ARNs are replaced with `<resource>` and every 12-digit number with `<account>`. Other identifiers inside the status text, such as a KMS key ID or a tag, are sent as they are.
+- The job holds no AWS credentials, and it is the only job allowed to reach `api.typesafe.ai`.
+- The ranking is a hint from an automated classifier, not a severity. Without the secret, or if Jev cannot be reached, the new findings are listed by Prowler severity. If Jev hangs while there are many new checks, its retries can use up the job's 10-minute limit: the email then goes out without this section and the seen-findings list is not updated.
+
+### Verdicts and fixes from Claude (optional)
+
+To have Claude give the top 10 new checks a verdict (fix now, schedule, accept risk, likely false positive), a short reason and a CLI or Terraform fix in the email, add an [Anthropic API](https://platform.claude.com) key:
+
+```sh
+gh secret set ANTHROPIC_API_KEY
+```
+
+- One request per run to Claude Sonnet 5.5 (`claude-sonnet-5-5`), with the same masked records Jev gets plus each check's count and Jev exposure score. The list of accounts a check failed in is not sent. The request allows the API's server-side fallback, so a request Claude declines may be answered by another Claude model.
+- If Claude refuses that request, each check is asked again on its own, so text in one finding cannot remove the advice for the others: up to 11 requests in that run, and at most 75 seconds more (cost in [docs/COST.md](docs/COST.md)). A finding Claude also refuses on its own is marked in the email: its text may contain instructions, so read it in the report.
+- If Claude's reply leaves checks out, those checks are asked again on their own in the same way and within the same limits (one such round per run, so still at most 11 requests). A check that still has no advice is marked in the email.
+- **Planned changes.** Copy `config/triage-context.example.json` to `config/triage-context.json` and list the changes you planned: an exact IAM role name or an exact tag key and value, each for named checks only, with a note you write. When new findings of such a check match, Claude also gets the note and how many matched, so a planned teardown or emergency-access role is not reported as an accident. This feature sends only the note and the counts; the masked record may still contain tag text that Prowler put in the status. Anyone who can set a tag or create a role in an account can make a finding match, so Claude is told to treat it as evidence, not proof: it should schedule a confirmation with you, not dismiss the finding and not revert the change. Remove a rule when its change is done. A missing or invalid file means no context.
+- The SDK is installed from the hash-pinned `requirements/triage.txt`; the job may also reach `api.anthropic.com` and PyPI.
+- **The fixes are unreviewed text from a model.** They use placeholders such as `<resource>`; check a fix before running it. A fix that matches a text pattern for deleting or detaching, opening access, restoring a key or secret, replacing a whole policy, or stopping logging gets a warning above it. A fix without a warning has not been reviewed either.
+- Without the secret, or if the call fails any other way, the email has no advice.
+
+How often those verdicts dismiss a finding that matters can be measured with `scripts/eval_triage.py`, on synthetic findings. It is run by hand and needs your own API key; see [docs/TRIAGE_EVAL.md](docs/TRIAGE_EVAL.md) for the results so far and their limits.
 
 ## Viewing reports
 
@@ -192,6 +232,8 @@ aws s3 cp s3://prowler-reports-<id>/reports/<date>/<account>/prowler-<account>.h
 | Upgrade Prowler | The version in `requirements/prowler.in`, then recompile `requirements/prowler.txt` (command in that file); review the [release notes](https://github.com/prowler-cloud/prowler/releases). Also re-sync `terraform/org-roles/templates/prowler-scan-role.yaml` with upstream `permissions/prowler-additions-policy.json` |
 | Keep reports longer or shorter | `report_retention_days` in `scanner` |
 | Scan only some OUs | `target_ou_ids` in `org-roles` |
+| Mute an accepted finding | Copy `config/mutelist.example.yaml` to `config/mutelist.yaml` and edit it. The scan passes it as `--mutelist-file` automatically |
+| Change Prowler's check settings | Add `config/prowler-config.yaml` (Prowler's configuration file). The scan passes it as `--config-file` automatically. Optional; without it Prowler uses its defaults |
 
 ## Production hardening
 
@@ -228,9 +270,15 @@ scan_workflow_path    = ".github/workflows/prowler-scan.yml" # after step 3's su
   and trusts only the runner role. Read-only still covers sensitive data: Prowler's additions
   can fetch Lambda code and environment variables, ECR image layers and CloudWatch Logs
   events, so treat the runner role as able to read those in every account.
-- The scan jobs run with `harden-runner` in block mode. The allowlist names GitHub, Azure
-  artifact storage (scan and email jobs), PyPI (scan job) and `*.amazonaws.com`. These are
+- The workflow's jobs run with `harden-runner` in block mode. For the jobs that hold AWS
+  credentials (discover, scan, email) the allowlist names GitHub, Azure artifact storage
+  (scan and email jobs), PyPI (scan job) and `*.amazonaws.com`. These are
   multi-tenant domains, so it narrows exfiltration of the job's credentials but cannot rule it out.
+- The `triage` job holds the two optional API keys (`TYPESAFE_API_KEY`, `ANTHROPIC_API_KEY`)
+  but no AWS credentials. Its allowlist is different: GitHub, Azure artifact storage, PyPI,
+  `api.typesafe.ai` and `api.anthropic.com`, and no `*.amazonaws.com`. It reads the scan's
+  findings, so with a secret set, masked finding text leaves your AWS boundary
+  (see [Email reports](#email-reports-optional)).
 - The reports bucket is versioned, so a report overwritten by a workflow on `main` stays
   recoverable (`aws s3api list-object-versions`) until its old version expires. Nothing
   alerts on an overwrite, and a plain download returns the newest version.
@@ -273,7 +321,9 @@ restrict regions or protect IAM roles (for example
   test file needs Terraform 1.11 or later).
 - `tests/` covers the report email script: finding counts, muted
   findings, missing or truncated reports, HTML escaping, and the attachment size limit
-  (`python -m pytest tests`).
+  (`python -m pytest tests`). They also cover the triage script (which findings are new,
+  masking, planned-context matching, refused and short replies, the fix warning patterns)
+  and the eval's scoring, with Jev and Claude replaced by stubs: no network, no API key.
 - `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
   weekly. Accepted Checkov findings are skipped inline with the reason.
 
