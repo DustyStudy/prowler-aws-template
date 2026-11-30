@@ -193,7 +193,7 @@ gh secret set TYPESAFE_API_KEY
 - The job sends [Jev](https://docs.typesafe.ai/api) one record per new check, taken from one of its new findings: check name, title, severity, resource type, status text and risk text.
 - Before sending, the finding's resource names and ARNs are replaced with `<resource>` and every 12-digit number with `<account>`. Other identifiers inside the status text, such as a KMS key ID or a tag, are sent as they are.
 - The job holds no AWS credentials, and it is the only job allowed to reach `api.typesafe.ai`.
-- The ranking is a hint from an automated classifier, not a severity. Without the secret, or if Jev cannot be reached, the new findings are listed by Prowler severity. If Jev hangs while there are many new checks, its retries can use up the job's 10-minute limit: the email then goes out without this section and the seen-findings list is not updated.
+- The ranking is a hint from an automated classifier, not a severity. Without the secret, or if Jev cannot be reached, the new findings are listed by Prowler severity. If Jev hangs, the job stops waiting for it after 2 minutes: the checks it did not rank are listed last, by severity, and the email says how many. If the `triage` job fails or is stopped anyway, the email says that this section is missing, its subject ends with `(triage missing)`, and the seen-findings list is not updated.
 
 ### Verdicts and fixes from Claude (optional)
 
