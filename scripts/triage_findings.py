@@ -6,11 +6,12 @@ Usage: triage_findings.py <reports_dir> <previous_seen.json> <out_dir>
   Writes <out_dir>/seen-findings.json (for the next run) and <out_dir>/triage.json (for the email).
 
 Env: TYPESAFE_API_KEY (optional). Without it, or if Jev cannot be reached, the new findings are
-     listed by Prowler severity instead.
+     listed by Prowler severity instead. A check Jev has not answered JEV_DEADLINE seconds after the
+     first request is listed last, by severity.
      ANTHROPIC_API_KEY (optional). With it, Claude gives the top ranked checks a verdict, a reason
      and a fix in one request. If Claude refuses that request, each check is asked on its own, so
      text in one finding cannot remove the advice for the others. Without the key, or if the call
-     fails any other way, the groups carry no advice.
+     fails any other way, or has no reply after BATCH_DEADLINE seconds, the groups carry no advice.
 
 Runs in a job that holds no AWS credentials. Jev and Claude get one record per check, with account
 IDs and resource names removed; Claude never sees which accounts a check failed in.
@@ -30,7 +31,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SEVERITIES = ["Critical", "High", "Medium", "Low"]
@@ -208,20 +208,53 @@ def ask_jev(state: dict, api_key: str) -> dict:
     raise AssertionError("unreachable")
 
 
+def _bounded(calls: dict, workers: int, seconds: float) -> dict:
+    """Run each of calls {key: function}, workers at a time. Returns {key: its result, or the exception it
+    raised}; a call that has not finished after that many seconds is left out."""
+    replies = {}
+    gate = threading.Semaphore(workers)
+    deadline = time.monotonic() + seconds
+
+    def work(key, call):
+        with gate:
+            if time.monotonic() >= deadline:
+                return
+            try:
+                replies[key] = call()
+            except Exception as err:  # one failed call must not lose the others
+                replies[key] = err
+
+    # Daemon threads: a call that outlives the deadline cannot hold up the report or the exit.
+    threads = [threading.Thread(target=work, args=item, daemon=True) for item in calls.items()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    return dict(replies)  # a copy: a late call cannot change what was returned
+
+
+# ask_jev's timeout is per network phase and per try, so JEV_DEADLINE is the real cap on the ranking.
+JEV_WORKERS = 8
+JEV_DEADLINE = 120  # seconds
+
+
 def rank(groups: list[dict], ask=None) -> bool:
-    """Fill in Jev's answers and sort most exposed first. Returns False if no group could be ranked."""
+    """Fill in Jev's answers and sort most exposed first. Returns False if no group could be ranked.
 
-    def answer(group):
-        try:
-            return ask(group["sample"])
-        except Exception as err:  # one failed call must not lose the whole list
-            print(f"Jev failed for {group['check']}: {err}", file=sys.stderr)
-            return {}
-
+    A group whose call failed, or has no answer after JEV_DEADLINE, keeps exposure None and sorts by severity."""
     if ask and groups:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for group, result in zip(groups, pool.map(answer, groups)):
-                group.update(result)
+        answers = _bounded({g["check"]: lambda g=g: ask(g["sample"]) for g in groups}, JEV_WORKERS, JEV_DEADLINE)
+        for group in groups:
+            answer = answers.get(group["check"], {})
+            if isinstance(answer, Exception):  # one failed call must not lose the whole list
+                print(f"Jev failed for {group['check']}: {answer}", file=sys.stderr)
+            else:
+                group.update(answer)
+        if len(answers) < len(groups):
+            late = (f"Jev did not answer {len(groups) - len(answers)} of {len(groups)} checks in {JEV_DEADLINE} s; "
+                    "they are listed last, by Prowler severity")
+            print(late, file=sys.stderr)
+            print(f"::warning::{late}")  # a GitHub Actions annotation: counts only, no finding text
     ranked = any(g["exposure"] is not None for g in groups)
     groups.sort(
         key=lambda g: (
@@ -289,6 +322,7 @@ ADVICE_SCHEMA = {
 SINGLE = {"timeout": 30, "max_retries": 0}
 SINGLE_WORKERS = 5
 SINGLE_DEADLINE = 75  # seconds
+BATCH_DEADLINE = 245  # seconds: the batch request's two attempts of 120 s and the pause between them
 
 # Text patterns for a fix a person must review before running. They flag text; they do not review the fix.
 DESTRUCTIVE = re.compile(
@@ -406,7 +440,8 @@ def claude_call(records: list[dict], api_key: str, model: str = "claude-sonnet-5
     model and fallbacks=None so that the named model is the one scored."""
     import anthropic  # only installed in the workflow's triage job
 
-    # Two attempts of two minutes fit the job's 10-minute limit; the report must not wait on Claude.
+    # The timeout is per network phase, not wall clock: advise() caps the batch at BATCH_DEADLINE and the
+    # singles at SINGLE_DEADLINE, so the report does not wait on Claude.
     client = anthropic.Anthropic(api_key=api_key, timeout=timeout, max_retries=max_retries)
     # A policy decline is retried on a fallback model inside the same call.
     fallback = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": fallbacks} if fallbacks else {}
@@ -435,26 +470,7 @@ def ask_claude(records: list[dict], api_key: str) -> list:
 def _ask_singly(records: list[dict], ask_one) -> dict:
     """Ask for each record on its own. Returns {check: the advice, or the exception its request raised};
     a record whose request has not finished at SINGLE_DEADLINE is left out."""
-    replies = {}
-    gate = threading.Semaphore(SINGLE_WORKERS)
-    deadline = time.monotonic() + SINGLE_DEADLINE
-
-    def work(record):
-        with gate:
-            if time.monotonic() >= deadline:
-                return
-            try:
-                replies[record["check"]] = ask_one([record])
-            except Exception as err:  # one failed request must not lose the others
-                replies[record["check"]] = err
-
-    # Daemon threads: a request that outlives the deadline cannot hold up the report or the exit.
-    threads = [threading.Thread(target=work, args=(record,), daemon=True) for record in records]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(max(0, deadline - time.monotonic()))
-    return dict(replies)
+    return _bounded({r["check"]: lambda r=r: ask_one([r]) for r in records}, SINGLE_WORKERS, SINGLE_DEADLINE)
 
 
 def _record(group: dict) -> dict:
@@ -474,7 +490,8 @@ def advise(groups: list[dict], ask=None, ask_one=None) -> bool:
     called for each record; if its reply leaves records without usable advice, for each of those. That
     round happens once. A group whose own request is refused too is marked declined. Once the batch
     request got a reply or a refusal, any other group sent that ends without advice is marked
-    unanswered; when the batch request itself failed, no group is marked."""
+    unanswered; when the batch request itself failed, or had no reply after BATCH_DEADLINE, no group is
+    marked."""
     for g in groups:
         g["claude"], g["declined"], g["unanswered"] = None, False, False
     top = {g["check"]: g for g in groups[:MAX_ADVISED]}
@@ -482,7 +499,13 @@ def advise(groups: list[dict], ask=None, ask_one=None) -> bool:
         return False
     records = [_record(g) for g in top.values()]
     try:
-        replies = {None: ask(records)}
+        replies = _bounded({None: lambda: ask(records)}, 1, BATCH_DEADLINE)
+        if not replies:
+            print(f"::warning::Claude did not reply to the batch of {len(records)} checks in {BATCH_DEADLINE} s; "
+                  "the new findings carry no advice")  # a GitHub Actions annotation: numbers only
+            raise TimeoutError(f"no reply in {BATCH_DEADLINE} s")
+        if isinstance(replies[None], Exception):
+            raise replies[None]
     except Refused as err:
         # Text in one record can make Claude refuse the whole batch: the other records keep their advice.
         print(f"Claude refused the batch of {len(records)}; asking for each check on its own", file=sys.stderr)

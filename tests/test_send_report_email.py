@@ -141,6 +141,7 @@ def test_new_findings_section_is_rendered_from_the_triage_file(tmp_path, run_scr
     body = _html_body(run_script(["111111111111"], names={"111111111111": "dev"}))
 
     assert "4 new failed findings in 2 checks. Ranked by Jev" in body
+    assert "as a hint. Jev could not rank 1 of the checks; they are listed last, by Prowler severity." in body
     assert "<b>Direct exposure</b> s3_&lt;b&gt;public &times;3" in body
     assert "(dev)</span> &middot; <i>fix likely needs a paid service</i>" in body
     assert "<b>Low</b> tags_missing &times;1" in body
@@ -183,6 +184,15 @@ def _triage_body(tmp_path, run_script, monkeypatch, groups):
     )
     monkeypatch.setenv("TRIAGE_FILE", str(triage))
     return _html_body(run_script(["111111111111"]))
+
+
+def test_the_intro_mentions_unranked_checks_only_when_some_were_ranked(tmp_path, run_script, monkeypatch):
+    assert "could not rank" not in _triage_body(tmp_path, run_script, monkeypatch, [{"check": "a"}, {"check": "b"}])
+    group = {"check": "a", "severity": "High", "count": 1, "accounts": ["111111111111"], "exposure": None, "paid": None}
+    (tmp_path / "triage.json").write_text(
+        json.dumps({"baseline": True, "ranked": False, "groups": [group]}), encoding="utf-8")
+    body = _html_body(run_script(["111111111111"]))
+    assert "Listed by Prowler severity." in body and "could not rank" not in body
 
 
 def test_risky_fixes_get_a_warning_above_the_fix(tmp_path, run_script, monkeypatch):
@@ -247,8 +257,29 @@ def test_email_has_no_new_findings_section_without_a_triage_file(tmp_path, run_s
     reports = tmp_path / "reports"
     _write_account(reports, "111111111111", [_finding("FAIL", "High")])
     monkeypatch.setenv("TRIAGE_FILE", str(tmp_path / "missing.json"))
+    monkeypatch.delenv("TRIAGE_RESULT", raising=False)  # a manual or local run
 
-    assert "New since the last scan" not in _html_body(run_script(["111111111111"]))
+    msg = run_script(["111111111111"])
+
+    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts"
+    assert "New since the last scan" not in _html_body(msg)
+
+
+MISSING = ("<h3 style='margin-top:24px'>New since the last scan</h3><p style='color:#c0392b'>This section is missing: "
+           "no triage result could be read{}. New findings are still in the reports; see the run log.</p>")
+
+
+@pytest.mark.parametrize("result", ["cancelled", "failure", "success", "<b>x"])
+def test_a_missing_triage_file_is_called_out_when_the_triage_job_ran(tmp_path, run_script, monkeypatch, result):
+    _write_account(tmp_path / "reports", "111111111111", [_finding("FAIL", "High")])
+    monkeypatch.setenv("TRIAGE_FILE", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("TRIAGE_RESULT", result)
+
+    msg = run_script(["111111111111"])
+
+    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts (triage missing)"
+    escaped = result.replace("<", "&lt;").replace(">", "&gt;")
+    assert MISSING.format(f" (the triage job ended with {escaped})") in _html_body(msg)
 
 
 def test_malformed_triage_file_does_not_stop_the_email(tmp_path, run_script, monkeypatch):
@@ -257,11 +288,16 @@ def test_malformed_triage_file_does_not_stop_the_email(tmp_path, run_script, mon
     triage = tmp_path / "triage.json"
     triage.write_text('{"baseline": true, "ranked": true, "groups": [{"check": "x", "exposure": "high"}]}', encoding="utf-8")
     monkeypatch.setenv("TRIAGE_FILE", str(triage))
+    monkeypatch.delenv("TRIAGE_RESULT", raising=False)
 
     msg = run_script(["111111111111"])
 
-    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts"
-    assert "New since the last scan" not in _html_body(msg)
+    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts (triage missing)"
+    assert MISSING.format("") in _html_body(msg)  # called out also when the job's result is not known
+    assert "<li><b>" not in _html_body(msg).split("New since the last scan")[1].split("<h")[0]
+
+    monkeypatch.setenv("TRIAGE_RESULT", "success")
+    assert MISSING.format(" (the triage job ended with success)") in _html_body(run_script(["111111111111"]))
 
 
 def test_oversized_reports_are_dropped_and_mentioned(tmp_path, run_script, monkeypatch):

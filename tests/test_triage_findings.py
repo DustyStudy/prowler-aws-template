@@ -125,6 +125,46 @@ def test_rank_orders_by_exposure_and_survives_a_failed_call(tmp_path, capsys):
     assert "jev_down" in capsys.readouterr().err
 
 
+def test_a_hanging_jev_is_bounded_and_the_answers_that_came_are_kept(tmp_path, monkeypatch, capsys):
+    _write(tmp_path, ACCT_A, [_finding(ACCT_A, f"check_{i:02d}", f"secret-bucket-{i}") for i in range(60)])
+    _, groups = tf.find_new(tmp_path, None)
+    lock, running, peak, release = threading.Lock(), [0], [0], threading.Event()
+    hung = ["check_03", "check_41"]
+
+    def ask(state):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        if state["check"] in hung:
+            release.wait(30)  # a request that hangs
+        with lock:
+            running[0] -= 1
+        return {"exposure": 1.0, "paid": 0.1}
+
+    monkeypatch.setattr(tf, "JEV_DEADLINE", 1)
+    started = time.monotonic()
+    assert tf.rank(groups, ask) is True
+    waited = time.monotonic() - started
+    release.set()
+    time.sleep(0.2)  # the late answers arrive, and must change nothing
+
+    assert waited < 5  # returned at the deadline, not when the hung requests did
+    assert 1 < peak[0] <= tf.JEV_WORKERS
+    assert [g["check"] for g in groups if g["exposure"] is None] == hung == [g["check"] for g in groups[-2:]]
+    assert all(g["paid"] is None for g in groups[-2:]) and all(g["paid"] == 0.1 for g in groups[:-2])
+    out = capsys.readouterr()
+    assert "Jev did not answer 2 of 60 checks in 1 s" in out.err
+    assert "::warning::Jev did not answer 2 of 60 checks in 1 s" in out.out
+    assert "check_" not in out.out  # the annotation carries counts, no finding text
+
+
+def test_a_complete_ranking_prints_no_warning(tmp_path, capsys):
+    _write(tmp_path, ACCT_A, [_finding(ACCT_A, "a", "x"), _finding(ACCT_A, "b", "y")])
+    _, groups = tf.find_new(tmp_path, None)
+    assert tf.rank(groups, lambda state: {"exposure": 1.0, "paid": 0.1}) is True
+    assert capsys.readouterr() == ("", "")
+
+
 def test_without_a_key_new_findings_are_listed_by_severity(tmp_path, monkeypatch):
     reports, out = tmp_path / "reports", tmp_path / "out"
     _write(reports, ACCT_A, [_finding(ACCT_A, "low_one", "a", severity="Low"), _finding(ACCT_A, "crit_one", "b", severity="Critical")])
@@ -314,11 +354,39 @@ def test_single_requests_are_bounded_in_number_at_once_and_in_time(tmp_path, mon
     assert not any(g["declined"] for g in groups)
 
 
+def test_a_hanging_batch_request_is_bounded_and_marks_no_group(tmp_path, monkeypatch, capsys):
+    groups = _groups(tmp_path, 3)
+    release, calls = threading.Event(), []
+
+    def ask(records):
+        calls.append(len(records))
+        release.wait(30)  # a request that hangs
+        return [_advice(r["check"]) for r in records]
+
+    monkeypatch.setattr(tf, "BATCH_DEADLINE", 0.5)
+    started = time.monotonic()
+    assert tf.advise(groups, ask) is False
+    waited = time.monotonic() - started
+    release.set()
+    time.sleep(0.2)  # the late reply arrives, and must change nothing
+
+    assert waited < 5 and calls == [3]  # no single requests after a batch that timed out
+    assert all(g["claude"] is None and g["declined"] is False and g["unanswered"] is False for g in groups)
+    out = capsys.readouterr()
+    assert "Claude failed: no reply in 0.5 s" in out.err
+    assert out.out == ("::warning::Claude did not reply to the batch of 3 checks in 0.5 s; "
+                       "the new findings carry no advice\n")
+
+
 def test_worst_case_added_time_fits_the_job(monkeypatch):
     waves = -(-tf.MAX_ADVISED // tf.SINGLE_WORKERS)
     assert tf.SINGLE == {"timeout": 30, "max_retries": 0}
     assert waves * tf.SINGLE["timeout"] <= tf.SINGLE_DEADLINE <= 90
-    assert 2 * 120 + tf.SINGLE_DEADLINE < 10 * 60  # the batch's two attempts, then the singles
+    assert 2 * 120 < tf.BATCH_DEADLINE  # the batch's two attempts
+    # Jev, then the batch, then the singles: of the job's 10 minutes, two are left for setup and uploads.
+    workflow = (SCRIPT.parent.parent / ".github" / "workflows" / "prowler-scan.yml").read_text(encoding="utf-8")
+    assert "timeout-minutes: 10\n" in workflow.split("\n  triage:\n")[1].split("steps:")[0]
+    assert tf.JEV_DEADLINE + tf.BATCH_DEADLINE + tf.SINGLE_DEADLINE <= 10 * 60 - 120
 
     # The single request is the batch request with a short timeout and no SDK retry.
     clients, requests = [], []

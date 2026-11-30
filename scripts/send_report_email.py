@@ -6,7 +6,10 @@ Usage: send_report_email.py <reports_dir>
 
 Env: REPORT_EMAIL, REPORT_FROM_EMAIL (optional, defaults to REPORT_EMAIL), ACCOUNTS (JSON list), ACCOUNT_NAMES (JSON object id -> name),
      SCAN_RESULT, RUN_DATE, RUN_URL, REPORTS_BUCKET,
-     TRIAGE_FILE (optional, defaults to triage/triage.json; the "new since the last scan" section is left out if missing)
+     TRIAGE_FILE (optional, defaults to triage/triage.json),
+     TRIAGE_RESULT (optional, the triage job's result). The "new since the last scan" section is left out when the
+     file is missing and TRIAGE_RESULT is not set; a missing file with TRIAGE_RESULT set, or a file that cannot be
+     read, gives a red line in its place and " (triage missing)" in the subject.
 """
 
 import base64
@@ -99,6 +102,9 @@ def triage_section(path: Path, names: dict) -> str:
         if triage["ranked"]
         else "Listed by Prowler severity."
     )
+    unranked = sum(g["exposure"] is None for g in groups)
+    if triage["ranked"] and unranked:
+        intro += f" Jev could not rank {unranked} of the checks; they are listed last, by Prowler severity."
     if triage.get("advised"):
         intro += " Verdicts and fixes are from Claude, given masked findings; check a fix before running it."
     if not triage["baseline"]:
@@ -161,11 +167,19 @@ def main() -> None:
             safe_name = "".join(c if c.isalnum() or c in "-_" else "-" for c in names.get(acct, "account"))
             attachments.append((f"prowler-{safe_name}-{acct}-{run_date}.html", report.read_bytes()))
 
+    triage_result = os.environ.get("TRIAGE_RESULT") or ""  # unset in a manual or local run
     try:
         new_findings = triage_section(Path(os.environ.get("TRIAGE_FILE") or "triage/triage.json"), names)
+        triage_missing = not new_findings and bool(triage_result)  # the job ran and left no file
     except Exception as err:  # a bad triage file must not stop the email
         print(f"Skipping the new-findings section: {err}", file=sys.stderr)
-        new_findings = ""
+        triage_missing = True
+    if triage_missing:  # say so: a missing section must not read as "nothing new"
+        ended = f" (the triage job ended with {html.escape(triage_result)})" if triage_result else ""
+        new_findings = (
+            "<h3 style='margin-top:24px'>New since the last scan</h3><p style='color:#c0392b'>This section is "
+            f"missing: no triage result could be read{ended}. New findings are still in the reports; see the run log.</p>"
+        )
 
     header = "".join(f"<th style='text-align:right'>{s}</th>" for s in SEVERITIES)
     body = f"""<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222">
@@ -187,6 +201,8 @@ Run log: <a href="{run_url}">{run_url}</a></p>
     subject = f"Prowler {run_date}: {totals['Critical']} critical, {totals['High']} high across {len(accounts)} accounts"
     if os.environ.get("SCAN_RESULT") not in ("success", ""):
         subject += f" ({os.environ['SCAN_RESULT']})"
+    if triage_missing:
+        subject += " (triage missing)"
 
     def build(kept):
         html_body = body
