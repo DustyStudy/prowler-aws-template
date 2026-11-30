@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sys
+import threading
 import types
 
 import pytest
@@ -439,7 +440,6 @@ def test_a_single_reply_that_leaves_its_finding_out_is_a_silent_gap():
 
 
 def test_a_single_request_cut_off_at_the_deadline_is_not_scored(monkeypatch):
-    import threading
     release = threading.Event()
 
     def hang(case):
@@ -451,6 +451,21 @@ def test_a_single_request_cut_off_at_the_deadline_is_not_scored(monkeypatch):
     release.set()
 
     assert [(n["id"], n["error"]) for n in result["not_scored"]] == [("fix-01", "no reply before the deadline")]
+
+
+def test_a_batch_cut_off_at_the_deadline_is_not_scored_and_not_counted_as_short(monkeypatch):
+    release = threading.Event()
+
+    def hang(records):
+        release.wait(30)
+        return _response([])
+
+    monkeypatch.setattr(tf, "BATCH_DEADLINE", 0.5)
+    batch = ev.run_batch(ev.batches(CASES, 0)[0], SONNET, hang)
+    release.set()
+
+    assert batch["error"] == "no reply before the deadline"
+    assert not batch["short"] and not batch["refused"] and batch["asked_singly"] == []
 
 
 # ---- short replies ------------------------------------------------------------------------------

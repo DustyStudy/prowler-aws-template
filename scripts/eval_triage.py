@@ -101,6 +101,9 @@ def run_batch(batch: list[dict], model: str, call, call_one=None) -> dict:
     tf.advise(groups, lambda records: ask(records, out, call),
               lambda records: ask(records, singles.setdefault(ids[records[0]["check"]], {"error": None}),
                                   call_one or call))
+    out = dict(out)  # a copy: a batch request that outlived advise()'s deadline may still be writing to it
+    if out["stop_reason"] is None and not out["error"]:
+        out["error"] = "no reply before the deadline"
     out["refused"] = out["stop_reason"] == "refusal" and not out["error"]
     out["declined"] = [ids[g["check"]] for g in groups if g["declined"]]
     # Copies: a request that outlived advise()'s deadline may still be writing to its entry.

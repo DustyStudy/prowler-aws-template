@@ -39,6 +39,16 @@ credentials.
 - Optional `config/prowler-config.yaml`: when the file exists, the scan
   passes it to Prowler as `--config-file`.
 
+### Fixed
+
+- The `triage` job no longer runs into its 10-minute limit when Jev or Claude
+  hangs: the ranking stops waiting after 2 minutes and the Claude request
+  after about 4, each with a warning on the run. Checks Jev did not rank are
+  listed last, by severity.
+- When the `triage` job leaves no result, the email says that the "New since
+  the last scan" section is missing and its subject ends with
+  `(triage missing)`, instead of leaving the section out without a word.
+
 ### Security
 
 - Jev (`api.typesafe.ai`) and Claude (`api.anthropic.com`) are commercial
