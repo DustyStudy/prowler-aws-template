@@ -36,6 +36,10 @@ credentials.
 - `scripts/eval_triage.py` and `docs/TRIAGE_EVAL.md`: an eval of Claude's
   verdicts on 56 synthetic findings, run by hand, with the results of four
   runs made in the maintainer's private copy and their limits.
+- `scripts/shadow_triage.py` and `docs/TRIAGE_SHADOW_EVAL.md`: a shadow-mode
+  comparison of the AI triage with severity-only sorting on real findings,
+  redacted and labelled by a second person: missed urgent findings, time to
+  first correct action and unsafe fix suggestions. Run by hand; not run yet.
 - Optional `config/prowler-config.yaml`: when the file exists, the scan
   passes it to Prowler as `--config-file`.
 - `scripts/eval_triage.py --short-reply`: a probe, run by hand, of the
