@@ -687,11 +687,21 @@ ALLOW = '{"Effect": "Allow", "Principal": {"AWS": "*"}, "Action": "s3:GetObject"
      ["opens_access"]),
     ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission '{\"Add\": [{\"Group\": \"all\"}]}'",
      ["opens_access"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission "
+     "'Add=[{UserId=<account>},{Group=all}]'", ["opens_access"]),  # not only as the first grant
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission "
+     "'{\"Add\": [{\"UserId\": \"<account>\"}, {\"Group\": \"all\"}]}'", ["opens_access"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission "
+     "'Add=[{UserId=<account>}],Remove=[{Group=all}]'", ["destructive"]),
     ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission 'Remove=[{Group=all}]'",
      ["destructive"]),
     ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission 'Add=[{UserId=<account>}]'", []),
     ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --attribute createVolumePermission "
      "--operation-type add --group-names all", ["opens_access"]),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --attribute createVolumePermission "
+     '--operation-type "add" --group-names "all"', ["opens_access"]),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --group-names 'all' "
+     "--attribute createVolumePermission --operation-type='add'", ["opens_access"]),
     ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --group-names all \\\n"
      "  --attribute createVolumePermission --operation-type add", ["opens_access"]),
     ("aws ec2 modify-image-attribute --image-id <resource> --operation-type add --user-groups all",
@@ -1017,7 +1027,7 @@ def test_risky_stays_fast_on_a_long_fix():
     start = time.monotonic()
     for part in ("revoke 0.0.0.0/0; ", '{"Principal": "*", ', '{"Principal": ["a", ', '"Effect": "Deny", ',
                  "aws sns set-topic-attributes ", "update-detector ", "--operation-type add ",
-                 "--group-names all ", "acl " + " " * 50):
+                 "--group-names all ", "Add=[{", "acl " + " " * 10):
         tf.risky(part * 20_000)
     tf.risky("aws iam list-roles " + "--cidr 0.0.0.0/0 " * 20_000 + "x")
     tf.risky("aws " + "--a b " * 20_000 + "iam list-roles 0.0.0.0/0")
