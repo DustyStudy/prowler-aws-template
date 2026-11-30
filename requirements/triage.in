@@ -1,0 +1,7 @@
+# The Anthropic SDK for the triage job's Claude step (scripts/triage_findings.py).
+# To upgrade, recompile the hash-pinned lock for the runner (Linux, Python 3.12):
+#
+#   uv pip compile requirements/triage.in --generate-hashes --no-header \
+#     --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     -o requirements/triage.txt
+anthropic

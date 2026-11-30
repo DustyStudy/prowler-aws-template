@@ -12,6 +12,8 @@ These assumptions are illustrative: 10 accounts, us-east-1 only, weekly scans, a
 | IAM, OIDC, StackSets, Organizations | $0 | |
 | AWS Budgets | $0 | The first 2 budgets are free |
 | SES report email (optional) | < $0.01/month | $0.10 per 1,000 emails, plus $0.12 per GB of attachments |
+| Claude triage (optional) | ~$0.25/month | One Sonnet 5.5 request per weekly run, roughly 10K tokens in and 3K out ≈ $0.05. A run whose request Claude refuses, or answers for only some of the checks, sends up to 10 more one-check requests, about doubling that run's cost (estimate, not measured) |
+| Jev ranking (optional) | Not measured here | Billed by TypeSafe, not AWS: one request per new check per run. See TypeSafe's pricing |
 | API calls made by Prowler | $0 | Read-only Describe/List/Get calls are free. CloudTrail management events are free for the first trail |
 
 ## Choices made to keep cost down

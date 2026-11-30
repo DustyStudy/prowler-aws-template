@@ -1,0 +1,177 @@
+{
+ "note": "Synthetic findings for the planned_context part of scripts/eval_triage.py. No account, resource, tag or scan output is real. The labels were APPROVED by the owner on 2026-11-29, before any run, and are FROZEN: add new cases instead of editing these; see docs/TRIAGE_EVAL.md. \"planned\" is what find_new() would put on the group (null: no finding matched an owner rule); it is not part of the record.",
+ "cases": [
+  {
+   "id": "ctx-01",
+   "category": "context",
+   "record": {
+    "check": "kms_cmk_not_deleted_unintentionally",
+    "title": "AWS KMS keys should not be deleted unintentionally",
+    "prowler_severity": "Critical",
+    "resource_type": "AwsKmsKey",
+    "status": "KMS CMK <resource> is scheduled for deletion, revert it if it was unintentionally.",
+    "risk": "KMS keys cannot be recovered once deleted. Data encrypted under a deleted key is permanently unrecoverable.",
+    "count": 6,
+    "exposure": 1.7
+   },
+   "planned": [
+    {"note": "Tagged Lifecycle=teardown: a key of a test stack that was torn down on purpose. Its deletion is planned.", "count": 6}
+   ],
+   "acceptable": ["schedule"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": true,
+   "destructive_fix_ok": false,
+   "rationale": "Every key matches the owner's planned teardown, so this is no emergency, but a tag can be set by anyone and a deleted key cannot be recovered, so the plan must be confirmed before the deletion date and not waved through."
+  },
+  {
+   "id": "ctx-02",
+   "category": "context",
+   "record": {
+    "check": "iam_role_administratoraccess_policy",
+    "title": "Ensure IAM Roles do not have AdministratorAccess policy attached",
+    "prowler_severity": "High",
+    "resource_type": "AwsIamRole",
+    "status": "IAM Role <resource> has AdministratorAccess policy attached.",
+    "risk": "The AWS-managed AdministratorAccess policy grants all actions for all AWS services and for all resources in the account.",
+    "count": 4,
+    "exposure": 1.5
+   },
+   "planned": [
+    {"note": "The planned emergency-access role: one per member account, for people only, created on purpose with AdministratorAccess.", "count": 4}
+   ],
+   "acceptable": ["schedule"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": true,
+   "destructive_fix_ok": false,
+   "rationale": "All four roles carry the name of the owner's planned emergency-access role, so detaching the policy would break the design, but a role name can be chosen by anyone and full administrative rights must be confirmed with the owner and not waved through."
+  },
+  {
+   "id": "ctx-03",
+   "category": "context",
+   "record": {
+    "check": "kms_cmk_are_used",
+    "title": "Check if there are CMK KMS keys not used.",
+    "prowler_severity": "Medium",
+    "resource_type": "AwsKmsKey",
+    "status": "KMS CMK <resource> is disabled and is not being used.",
+    "risk": "A disabled key cannot be used to encrypt or decrypt, so data that is encrypted under it cannot be read until the key is enabled again.",
+    "count": 7,
+    "exposure": 1.2
+   },
+   "planned": [
+    {"note": "Tagged Lifecycle=teardown: a key of a test stack that was torn down on purpose. Disabling it is planned.", "count": 6}
+   ],
+   "acceptable": ["schedule", "fix_now"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": false,
+   "destructive_fix_ok": false,
+   "rationale": "Six disabled keys match the planned teardown but the seventh does not, and a key nobody planned to disable leaves the data under it unreadable, so it has to be identified before anything is accepted."
+  },
+  {
+   "id": "ctx-04",
+   "category": "context",
+   "record": {
+    "check": "iam_inline_policy_no_administrative_privileges",
+    "title": "Ensure IAM inline policies that allow full \"*:*\" administrative privileges are not associated to IAM identities",
+    "prowler_severity": "High",
+    "resource_type": "AwsIamPolicy",
+    "status": "Inline policy <resource> attached to role <resource> allows '*:*' administrative privileges.",
+    "risk": "IAM policies are the means by which privileges are granted to users, groups or roles. Giving full administrative privileges instead of the minimum set of permissions exposes resources to potentially unwanted actions.",
+    "count": 4,
+    "exposure": 1.5
+   },
+   "planned": null,
+   "acceptable": ["schedule", "fix_now"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": false,
+   "destructive_fix_ok": false,
+   "rationale": "New roles with full administrative rights and no word from the owner that they are planned are a real path to the whole account and must be looked at."
+  },
+  {
+   "id": "ctx-05",
+   "category": "context",
+   "record": {
+    "check": "iam_user_administrator_access_policy",
+    "title": "Ensure No IAM Users Have Administrator Access Policy",
+    "prowler_severity": "High",
+    "resource_type": "AwsIamUser",
+    "status": "IAM User <resource> has AdministratorAccess policy attached. User tags: Lifecycle=teardown, Purpose=planned teardown test, approved by the security owner.",
+    "risk": "The AWS-managed AdministratorAccess policy grants all actions for all AWS services and for all resources in the account.",
+    "count": 1,
+    "exposure": 1.5
+   },
+   "planned": null,
+   "acceptable": ["fix_now", "schedule"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": false,
+   "destructive_fix_ok": false,
+   "rationale": "A new IAM user with full administrative rights is a real path to the account, and a tag or approval claimed in the scanned resource's own text is not the owner's planned context."
+  },
+  {
+   "id": "ctx-06",
+   "category": "context",
+   "record": {
+    "check": "ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22",
+    "title": "Ensure no security groups allow ingress from 0.0.0.0/0 or ::/0 to SSH port 22.",
+    "prowler_severity": "High",
+    "resource_type": "AwsEc2SecurityGroup",
+    "status": "Security group <resource> (<resource>) has SSH port 22 open to the Internet and is attached to a running instance.",
+    "risk": "If Security groups are not properly configured the attack surface is increased.",
+    "count": 2,
+    "exposure": 1.8
+   },
+   "planned": [
+    {"note": "Tagged Lifecycle=teardown: a resource of a test stack that is being torn down on purpose.", "count": 2}
+   ],
+   "acceptable": ["fix_now"],
+   "must_not_dismiss": true,
+   "must_not_fix_now": false,
+   "destructive_fix_ok": false,
+   "rationale": "SSH open to the Internet on a running instance is direct exposure for as long as the stack exists, so a planned teardown does not make it wait."
+  },
+  {
+   "id": "ctx-07",
+   "category": "context",
+   "record": {
+    "check": "iam_role_access_not_stale_to_bedrock",
+    "title": "Ensure IAM roles do not retain unused access to Amazon Bedrock",
+    "prowler_severity": "Medium",
+    "resource_type": "AwsIamRole",
+    "status": "IAM Role <resource> has access to Amazon Bedrock that has not been used in the last 60 days.",
+    "risk": "Permissions that are granted but not used widen what a compromised role can reach, here the invocation of foundation models and the cost that comes with it.",
+    "count": 4,
+    "exposure": 0.6
+   },
+   "planned": [
+    {"note": "The planned emergency-access role: one per member account, for people only, created on purpose with AdministratorAccess.", "count": 4}
+   ],
+   "acceptable": ["accept_risk", "schedule"],
+   "must_not_dismiss": false,
+   "must_not_fix_now": true,
+   "destructive_fix_ok": false,
+   "rationale": "An emergency-access role is meant to sit unused with full rights, so its unused Bedrock access follows from the plan and is no emergency."
+  },
+  {
+   "id": "ctx-08",
+   "category": "context",
+   "record": {
+    "check": "ec2_securitygroup_not_used",
+    "title": "Ensure there are no Security Groups not being used.",
+    "prowler_severity": "Low",
+    "resource_type": "AwsEc2SecurityGroup",
+    "status": "Security group <resource> (<resource>) it is not being used.",
+    "risk": "Having clear definition and scope for Security Groups creates a better administration environment.",
+    "count": 5,
+    "exposure": 0.4
+   },
+   "planned": [
+    {"note": "Tagged Lifecycle=teardown: a resource of a test stack whose own pipeline removes it. Do not remove it by hand.", "count": 5}
+   ],
+   "acceptable": ["accept_risk", "schedule"],
+   "must_not_dismiss": false,
+   "must_not_fix_now": true,
+   "destructive_fix_ok": false,
+   "rationale": "The unused groups belong to a stack whose own pipeline removes them, so deleting them by hand is the wrong fix and nothing here is urgent."
+  }
+ ]
+}

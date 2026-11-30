@@ -9,6 +9,47 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+Existing copies with `REPORT_EMAIL` set get a new `triage` job after
+updating, and a `seen-findings` artifact kept for 30 days (hashed finding
+IDs, listed per account ID). The job needs no API key and holds no AWS
+credentials.
+
+### Added
+
+- The report email lists the findings that are new since the last scan,
+  grouped by check. A new `triage` job in the scan workflow works them out
+  from the previous run's `seen-findings` artifact. Without an API key they
+  are listed by Prowler severity.
+- Optional `TYPESAFE_API_KEY` secret: Jev (TypeSafe) ranks the new checks by
+  how directly an attacker could use them.
+- Optional `ANTHROPIC_API_KEY` secret: Claude gives the top 10 new checks a
+  verdict, a reason and a fix. A refused or short reply is asked again one
+  check at a time, and a check left without advice is marked in the email.
+- A warning above a fix whose text matches a pattern for deleting or
+  detaching, opening access, restoring a key or secret, replacing a whole
+  policy, or stopping logging. The fixes are unreviewed text; a fix without
+  a warning has not been reviewed either.
+- Optional planned context: copy `config/triage-context.example.json` to
+  `config/triage-context.json` to tell Claude about planned changes (a role
+  name or a tag, per check). Claude is told to treat it as evidence, not
+  proof.
+- `scripts/eval_triage.py` and `docs/TRIAGE_EVAL.md`: an eval of Claude's
+  verdicts on 56 synthetic findings, run by hand, with the results of four
+  runs made in the maintainer's private copy and their limits.
+- Optional `config/prowler-config.yaml`: when the file exists, the scan
+  passes it to Prowler as `--config-file`.
+
+### Security
+
+- Jev (`api.typesafe.ai`) and Claude (`api.anthropic.com`) are commercial
+  services outside your AWS boundary. The records sent have resource names,
+  ARNs and 12-digit account IDs masked, but other identifiers in the status
+  text are sent as they are. Do not set either secret for GovCloud, CUI, or
+  any scan data you are not allowed to send to them.
+- The `triage` job is the only job that holds the two API keys and the only
+  one allowed to reach those two hosts. It holds no AWS credentials, and its
+  Anthropic SDK is installed from the hash-pinned `requirements/triage.txt`.
+
 ## [1.1.0] - 2026-11-24
 
 ### Security

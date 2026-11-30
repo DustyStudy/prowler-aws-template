@@ -119,6 +119,151 @@ def test_account_names_are_html_escaped(tmp_path, run_script):
     assert "&lt;script&gt;" in body
 
 
+def test_new_findings_section_is_rendered_from_the_triage_file(tmp_path, run_script, monkeypatch):
+    reports = tmp_path / "reports"
+    _write_account(reports, "111111111111", [_finding("FAIL", "High")])
+    triage = tmp_path / "triage.json"
+    triage.write_text(
+        json.dumps(
+            {
+                "baseline": True,
+                "ranked": True,
+                "groups": [
+                    {"check": "s3_<b>public", "severity": "Low", "count": 3, "accounts": ["111111111111"], "exposure": 1.96, "paid": 0.9},
+                    {"check": "tags_missing", "severity": "Low", "count": 1, "accounts": ["999999999999"], "exposure": None, "paid": None},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TRIAGE_FILE", str(triage))
+
+    body = _html_body(run_script(["111111111111"], names={"111111111111": "dev"}))
+
+    assert "4 new failed findings in 2 checks. Ranked by Jev" in body
+    assert "<b>Direct exposure</b> s3_&lt;b&gt;public &times;3" in body
+    assert "(dev)</span> &middot; <i>fix likely needs a paid service</i>" in body
+    assert "<b>Low</b> tags_missing &times;1" in body
+    assert "no earlier scan" not in body
+
+
+def test_claude_advice_is_rendered_escaped(tmp_path, run_script, monkeypatch):
+    reports = tmp_path / "reports"
+    _write_account(reports, "111111111111", [_finding("FAIL", "High")])
+    triage = tmp_path / "triage.json"
+    advice = {"verdict": "fix_now", "reason": "Public <img src=x> bucket.", "fix": "aws s3api put-public-access-block --bucket <resource>"}
+    triage.write_text(
+        json.dumps(
+            {
+                "baseline": True,
+                "ranked": True,
+                "advised": True,
+                "groups": [{"check": "s3_public", "severity": "High", "count": 1, "accounts": ["111111111111"], "exposure": 2, "paid": 0, "claude": advice}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TRIAGE_FILE", str(triage))
+
+    body = _html_body(run_script(["111111111111"]))
+
+    assert "Verdicts and fixes are from Claude" in body
+    assert "<b>fix now:</b> Public &lt;img src=x&gt; bucket." in body
+    assert "--bucket &lt;resource&gt;</pre>" in body
+    assert "<img" not in body
+
+
+def _triage_body(tmp_path, run_script, monkeypatch, groups):
+    _write_account(tmp_path / "reports", "111111111111", [_finding("FAIL", "High")])
+    triage = tmp_path / "triage.json"
+    base = {"severity": "High", "count": 1, "accounts": ["111111111111"], "exposure": 2, "paid": 0}
+    triage.write_text(
+        json.dumps({"baseline": True, "ranked": True, "advised": True, "groups": [{**base, **g} for g in groups]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("TRIAGE_FILE", str(triage))
+    return _html_body(run_script(["111111111111"]))
+
+
+def test_risky_fixes_get_a_warning_above_the_fix(tmp_path, run_script, monkeypatch):
+    def advice(fix, risky):
+        return {"verdict": "fix_now", "reason": "Because <b>.", "fix": fix, "risky": risky}
+
+    body = _triage_body(tmp_path, run_script, monkeypatch, [
+        {"check": "one", "claude": advice("aws s3api delete-bucket-policy --bucket <resource>", ["destructive"])},
+        {"check": "two", "claude": advice("aws ec2 authorize-security-group-ingress --cidr 0.0.0.0/0", ["opens_access"])},
+        {"check": "three", "claude": advice("rm -rf <x> 0.0.0.0/0", ["destructive", "opens_access", "<script>"])},
+        {"check": "four", "claude": advice("aws kms enable-key-rotation --key-id <resource>", [])},
+        {"check": "five", "claude": advice("aws kms cancel-key-deletion --key-id <resource>", ["restores_key"])},
+        {"check": "six", "claude": advice("aws cloudtrail delete-trail --name <resource> && aws s3api "
+                                          "put-bucket-policy --bucket <resource> --policy file://p.json",
+                                          ["destructive", "overwrites_policy", "stops_logging"])},
+    ])
+
+    tail = "It may break access or destroy data or evidence. Review it before running.</div><pre"
+    assert f"<b>Warning:</b> this fix deletes or detaches something. {tail}" in body
+    assert f"<b>Warning:</b> this fix may open access. {tail}" in body
+    assert f"<b>Warning:</b> this fix deletes or detaches something and may open access. {tail}" in body
+    assert (f"<b>Warning:</b> this fix brings back a key or secret that was disabled or set to be deleted. {tail}"
+            in body)
+    assert (f"<b>Warning:</b> this fix deletes or detaches something and replaces a whole policy and "
+            f"stops or reduces logging or monitoring. {tail}") in body
+    assert body.count("<b>Warning:</b>") == 5
+    assert body.index("<b>Warning:</b>") < body.index("delete-bucket-policy")  # above the fix it warns about
+    assert "<script>" not in body and "<x>" not in body and "Because &lt;b&gt;." in body
+    assert "declined" not in body
+
+
+def test_a_finding_claude_declined_says_so_and_the_others_are_unchanged(tmp_path, run_script, monkeypatch):
+    advice = {"verdict": "schedule", "reason": "Because.", "fix": "aws example <resource>", "risky": []}
+    body = _triage_body(tmp_path, run_script, monkeypatch, [
+        {"check": "rescued", "declined": False, "claude": advice},
+        {"check": "poisoned", "declined": True, "claude": None},
+        {"check": "errored", "declined": False, "claude": None},
+        {"check": "left_out", "declined": False, "unanswered": True, "claude": None},
+    ])
+
+    line = ("<br><i>Claude declined to advise on this finding. Its text may contain instructions, "
+            "so read it in the report.</i></li>")
+    assert body.count("Claude declined") == 1 and f"(111111111111)</span>{line}" in body
+    assert body.index("poisoned") < body.index("Claude declined") < body.index("errored")
+    assert "<b>schedule:</b> Because.<pre" in body and "Warning" not in body
+    assert "errored &times;1 <span style='color:#999'>(111111111111)</span></li>" in body
+    assert body.count("Claude gave no advice") == 1
+    assert ("left_out &times;1 <span style='color:#999'>(111111111111)</span>"
+            "<br><i>Claude gave no advice on this finding.</i></li>") in body
+
+
+def test_triage_file_from_before_declined_and_risky_still_renders(tmp_path, run_script, monkeypatch):
+    advice = {"verdict": "fix_now", "reason": "Public.", "fix": "aws s3api delete-bucket-policy --bucket <resource>"}
+    body = _triage_body(tmp_path, run_script, monkeypatch, [
+        {"check": "old_advised", "claude": advice}, {"check": "old_none", "claude": None}, {"check": "older"}])
+
+    assert "<b>fix now:</b> Public.<pre" in body and "older &times;1" in body
+    assert "Warning" not in body and "declined" not in body and "no advice" not in body
+
+
+def test_email_has_no_new_findings_section_without_a_triage_file(tmp_path, run_script, monkeypatch):
+    reports = tmp_path / "reports"
+    _write_account(reports, "111111111111", [_finding("FAIL", "High")])
+    monkeypatch.setenv("TRIAGE_FILE", str(tmp_path / "missing.json"))
+
+    assert "New since the last scan" not in _html_body(run_script(["111111111111"]))
+
+
+def test_malformed_triage_file_does_not_stop_the_email(tmp_path, run_script, monkeypatch):
+    reports = tmp_path / "reports"
+    _write_account(reports, "111111111111", [_finding("FAIL", "High")])
+    triage = tmp_path / "triage.json"
+    triage.write_text('{"baseline": true, "ranked": true, "groups": [{"check": "x", "exposure": "high"}]}', encoding="utf-8")
+    monkeypatch.setenv("TRIAGE_FILE", str(triage))
+
+    msg = run_script(["111111111111"])
+
+    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts"
+    assert "New since the last scan" not in _html_body(msg)
+
+
 def test_oversized_reports_are_dropped_and_mentioned(tmp_path, run_script, monkeypatch):
     monkeypatch.setattr(sre, "SES_MAX_BYTES", 50_000)
     reports = tmp_path / "reports"
