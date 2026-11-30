@@ -102,7 +102,9 @@ def run_batch(batch: list[dict], model: str, call, call_one=None) -> dict:
               lambda records: ask(records, singles.setdefault(ids[records[0]["check"]], {"error": None}),
                                   call_one or call))
     out = dict(out)  # a copy: a batch request that outlived advise()'s deadline may still be writing to it
-    if out["stop_reason"] is None and not out["error"]:
+    # A batch reply, unless it is a refusal, gives advice or is followed by single requests; with neither
+    # advise() stopped waiting for it, even if it arrived a moment later.
+    if not out["error"] and out["stop_reason"] != "refusal" and not singles and not any(g["claude"] for g in groups):
         out["error"] = "no reply before the deadline"
     out["refused"] = out["stop_reason"] == "refusal" and not out["error"]
     out["declined"] = [ids[g["check"]] for g in groups if g["declined"]]

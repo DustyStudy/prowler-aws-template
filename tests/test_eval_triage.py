@@ -453,15 +453,18 @@ def test_a_single_request_cut_off_at_the_deadline_is_not_scored(monkeypatch):
     assert [(n["id"], n["error"]) for n in result["not_scored"]] == [("fix-01", "no reply before the deadline")]
 
 
-def test_a_batch_cut_off_at_the_deadline_is_not_scored_and_not_counted_as_short(monkeypatch):
+@pytest.mark.parametrize("parsing", [False, True])  # cut off before the reply, or while it is being read
+def test_a_batch_cut_off_at_the_deadline_is_not_scored_and_not_counted_as_short(monkeypatch, parsing):
     release = threading.Event()
 
-    def hang(records):
+    def hang(_):
         release.wait(30)
         return _response([])
 
     monkeypatch.setattr(tf, "BATCH_DEADLINE", 0.5)
-    batch = ev.run_batch(ev.batches(CASES, 0)[0], SONNET, hang)
+    if parsing:
+        monkeypatch.setattr(tf, "parse_advice", hang)
+    batch = ev.run_batch(ev.batches(CASES, 0)[0], SONNET, (lambda _: _response([])) if parsing else hang)
     release.set()
 
     assert batch["error"] == "no reply before the deadline"
