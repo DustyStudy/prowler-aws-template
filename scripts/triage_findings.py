@@ -330,12 +330,34 @@ DESTRUCTIVE = re.compile(
     r"|--force(?![\w-])|rm -rf|schedule-key-deletion|\bs3 r[mb]\b",
     re.I,
 )
-OPENS_ACCESS = re.compile(r"0\.0\.0\.0/0|::/0|AdministratorAccess")
+# Besides an open CIDR or a broad managed policy, only the explicit open value of an option or argument
+# matches. Its closing form (--acl private, a public access block set to true, --no-publicly-accessible,
+# Remove=, AWS_IAM) does not.
+# shortcut: --map-public-ip-on-launch (often intended) and an Allow of Action "*" on Resource "*" are not
+# matched. Follow the statement's Effect in _allows_everyone if wildcard statements need a warning.
+OPENS_ACCESS = re.compile(
+    r"0\.0\.0\.0/0|::/0|AdministratorAccess|PowerUserAccess|IAMFullAccess"
+    r"|\b(?i:acl)[\"']?(\s*[:=]\s*|\s+)[\"']?(public-read|authenticated-read)"
+    r"|acs\.amazonaws\.com/groups/global/(AllUsers|AuthenticatedUsers)"
+    r"|\b(?i:block_?public_?acls|ignore_?public_?acls|block_?public_?policy|restrict_?public_?buckets)"
+    r"[\"']?\s*[:=]\s*[\"']?(?i:false)\b"
+    r"|\bdelete-public-access-block\b"
+    r"|--publicly-accessible(?![\w-])|\b(?i:publicly_?accessible)[\"']?\s*[:=]\s*[\"']?(?i:true)\b"
+    r"|\bAdd[\"']?\s*[:=]\s*\[[^]]{0,500}?\bGroup[\"']?\s*[:=]\s*[\"']?all\b|\bgroup\s*=\s*\"all\""
+    r"|--operation-type[\s=]+[\"']?add\b[^\n;|&]{0,2000}--(group-names|user-groups)[\s=]+[\"']?all\b"
+    r"|--(group-names|user-groups)[\s=]+[\"']?all\b[^\n;|&]{0,2000}--operation-type[\s=]+[\"']?add\b"
+    r"|--values-to-add[\s=]+[\"']?all\b"
+    r"|--principal[\s=]+[\"']?\*|\bprincipal\s*=\s*\"\*\""
+    r"|--auth-type[\s=]+[\"']?NONE\b|\bauthorization_type\s*=\s*\"NONE\""
+    r"|\b(endpointPublicAccess|endpoint_public_access)[\"']?\s*[:=]\s*true\b"
+)
 # Only the operation of an aws command excuses an opening pattern in that command (revoking 0.0.0.0/0 is
 # the right fix for an open security group). A closing word in an argument, a comment, prose or another
 # command does not, so a fix that closes one thing and opens another is still flagged.
+# delete-public-access-block is the one delete- that opens.
 OPTION = r"(\s+--[\w-]+(=\S+|\s+[^\s-]\S*)?)*"  # options, each with at most one value
-CLOSING_COMMAND = re.compile("aws" + OPTION + r"\s+[a-z0-9][\w-]*\s+(revoke|detach|delete|remove)-")
+CLOSING_COMMAND = re.compile(
+    "aws" + OPTION + r"\s+[a-z0-9][\w-]*\s+(revoke|detach|delete(?!-public-access-block)|remove)-")
 # A command that only reads may name an opening (list who has AdministratorAccess), but what it prints can
 # feed a command that opens. So it is excused only in a fix that is nothing but reading and closing
 # commands, each just the operation and its options, with no shell glue to pass output along. Not sts: its
@@ -343,7 +365,8 @@ CLOSING_COMMAND = re.compile("aws" + OPTION + r"\s+[a-z0-9][\w-]*\s+(revoke|deta
 # shortcut: a quoted value with a space, a second value for one option, a JMESPath `literal` or a line of
 # prose next to the command keeps the warning. Tokenise the commands if that gets noisy.
 READS_OR_CLOSES = re.compile(
-    "aws" + OPTION + r"\s+(?!sts\s)[a-z0-9][\w-]*\s+(list|get|describe|revoke|detach|delete|remove)-[\w-]*" + OPTION)
+    "aws" + OPTION + r"\s+(?!sts\s)[a-z0-9][\w-]*\s+"
+    r"(list|get|describe|revoke|detach|delete(?!-public-access-block)|remove)-[\w-]*" + OPTION)
 SHELL_GLUE = re.compile(r"[|#`<>]|\$\(")  # a pipe, comment, substitution or redirection
 PLACEHOLDER = re.compile(r"<[\w-]+>")  # <resource> is not a redirection
 # Where one command ends. Splitting too often only adds a warning; too rarely hides one.

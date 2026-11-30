@@ -38,6 +38,16 @@ credentials.
   runs made in the maintainer's private copy and their limits.
 - Optional `config/prowler-config.yaml`: when the file exists, the scan
   passes it to Prowler as `--config-file`.
+- `scripts/eval_triage.py --short-reply`: a probe, run by hand, of the
+  requests that follow a short reply. It cuts one real batch reply to 2
+  items and reports whether the single requests bring back the rest. It
+  scores nothing and has not been run yet.
+- The warning for opening access also matches explicit openings other than
+  `0.0.0.0/0`, `::/0` and `AdministratorAccess`: a public ACL, a public
+  access block turned off or deleted, `--publicly-accessible`, an image or
+  snapshot shared with everyone, a Lambda permission for `*`, a function URL
+  without auth, a public EKS endpoint, `PowerUserAccess` and
+  `IAMFullAccess`. `docs/TRIAGE_EVAL.md` lists them and what is left out.
 
 ### Fixed
 

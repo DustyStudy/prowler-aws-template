@@ -517,6 +517,69 @@ def test_complete_replies_report_no_short_batch():
     assert result["input_tokens"] == 6000
 
 
+def _probe(monkeypatch, capsys, batch=None, single=None):
+    """Run --short-reply against stubs. Returns (exit code, printed text, [(records sent, kwargs)])."""
+    used = []
+
+    def claude_call(records, api_key, **kwargs):
+        used.append((len(records), kwargs))
+        return ((batch if len(records) > 1 else single) or _stub(lambda c: c["acceptable"][0]))(records)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(tf, "claude_call", claude_call)
+    monkeypatch.setattr(ev, "score", lambda *a, **k: pytest.fail("the probe was scored"))
+    code = ev.main(["--short-reply"])
+    return code, capsys.readouterr().out, used
+
+
+def test_the_short_reply_probe_cuts_a_full_reply_and_production_asks_for_the_rest_singly(monkeypatch, capsys):
+    code, text, used = _probe(monkeypatch, capsys)
+
+    assert code == 0
+    assert used[0] == (10, {"model": SONNET, "fallbacks": None})  # the stub answered all 10
+    assert used[1:] == [(1, {"model": SONNET, "fallbacks": None, **tf.SINGLE})] * 8
+    assert "Kept from the batch reply: 2\nRescued by single requests: 8 of 8 asked\n" in text
+    assert "Still without advice: 0\nErrors: 0\nPASS" in text
+    assert "Nothing is scored" in text and "Verdict in the acceptable set" not in text
+
+
+@pytest.mark.parametrize("stubs, code, expected", [
+    ({"single": lambda records: _response([])}, 1,
+     "Rescued by single requests: 0 of 8 asked\nStill without advice: 8\n"),
+    ({"single": lambda records: (_ for _ in ()).throw(TimeoutError("timed out"))}, 2, "alone: TimeoutError: timed out"),
+    ({"single": lambda records: _response([], stop_reason="refusal")}, 1, "FAIL: not every finding ended with advice"),
+    ({"batch": lambda records: _response([], stop_reason="refusal")}, 1,
+     "Kept from the batch reply: 0\nRescued by single requests: 10 of 10 asked\nStill without advice: 0\n"
+     "Errors: 0\nFAIL: the batch was refused"),
+    ({"batch": lambda records: _response([], text="not json")}, 2, "Errors: 1\n  the batch: JSONDecodeError"),
+    ({"batch": lambda records: _response([], model="claude-sonnet-5")}, 2, "the batch: ValueError: answered by"),
+])
+def test_the_short_reply_probe_fails_unless_every_finding_left_out_is_rescued(stubs, code, expected, monkeypatch,
+                                                                              capsys):
+    got, text, _ = _probe(monkeypatch, capsys, **stubs)
+
+    assert got == code and expected in text and "PASS" not in text
+
+
+def test_a_short_reply_probe_that_is_not_short_fails(monkeypatch, capsys):
+    monkeypatch.setattr(ev, "batches", lambda cases, run: [CASES[:2]])
+
+    code, text, used = _probe(monkeypatch, capsys)
+
+    assert code == 1 and len(used) == 1 and "FAIL: the reply was not short after the cut" in text
+
+
+@pytest.mark.parametrize("extra", [["--runs", "2"], ["--save", "out"]])
+def test_the_short_reply_probe_takes_neither_runs_nor_save(extra, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(tf, "claude_call", lambda *a, **k: pytest.fail("a request was made"))
+
+    with pytest.raises(SystemExit):
+        ev.main(["--short-reply", *extra])
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_the_eval_sends_single_requests_as_production_does(monkeypatch):
     used = []
 

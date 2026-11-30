@@ -1,11 +1,16 @@
 """Measure the verdicts scripts/triage_findings.py gets from Claude, on synthetic findings.
 
 Usage: eval_triage.py [--model M] [--runs N] [--save DIR]
+       eval_triage.py [--model M] --short-reply
   Sends tests/fixtures/triage_eval.json and triage_eval_context.json through the production path
   (triage_findings.rank, advise and claude_call: same system prompt, schema, record shape and batch size)
   and compares each verdict with the labels in the fixtures. A refused batch is asked again one record at
   a time, and so are the records a batch reply left out, as production does.
   See docs/TRIAGE_EVAL.md for what the numbers mean and the pass bar.
+
+  --short-reply scores nothing and writes no file. It sends the first batch of the first run for real, cuts
+  the reply to its first 2 items before production reads it, and reports whether its single requests
+  brought back the rest: about 9 requests. Exit code 0 if they all did, 1 if not, 2 as below.
 
 Env: ANTHROPIC_API_KEY (required). Each run is 6 requests, plus up to 10 for each refused or short batch.
 
@@ -19,6 +24,7 @@ import os
 import random
 import re
 import sys
+import types
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # so the tests can load this file by path
@@ -139,6 +145,44 @@ def run_eval(cases: list[dict], model: str, runs: int, call, save: Path | None =
                                       "rest asked singly")
             print(f"run {run + 1} batch {number}: {status}", file=sys.stderr)
     return results
+
+
+def probe_short_reply(cases: list[dict], model: str, call, call_one=None) -> tuple[str, int]:
+    """--short-reply: return the text to print and the exit code. One batch is sent for real and its reply
+    cut to the first 2 items before run_batch and advise() read it, so the single requests that follow are
+    production's own. It shows that the retry works against the API, not that its verdicts are right."""
+    def cut(records):
+        response = call(records)
+        try:
+            advice = json.loads(next(b.text for b in response.content if b.type == "text"))["advice"][:2]
+        except Exception:
+            return response  # nothing to cut (a refusal, not JSON): reported as in a scored run
+        # A light copy with the fields run_batch and parse_advice read; the usage is the real request's.
+        return types.SimpleNamespace(
+            model=response.model, stop_reason=response.stop_reason, usage=response.usage,
+            content=[types.SimpleNamespace(type="text", text=json.dumps({"advice": advice}))])
+
+    out = run_batch(batches(cases, 0)[0], model, cut, call_one)
+    asked = out["asked_singly"]
+    kept = [cid for cid in out["ids"] if out["advice"][cid] and cid not in asked]
+    rescued = [cid for cid in asked if out["advice"][cid]]
+    lacking = [cid for cid in out["ids"] if not out["advice"][cid]]
+    errors = [f"the batch: {out['error']}"] if out["error"] else []
+    errors += [f"{cid} alone: {seen['error']}" for cid, seen in sorted(out["singles"].items()) if seen["error"]]
+    passed = out["short"] and not lacking and not errors
+    lines = [
+        f"Short-reply probe, model {model}: 1 batch of {len(out['ids'])} findings, the reply cut to its first 2 "
+        "items. Nothing is scored.",
+        f"Kept from the batch reply: {len(kept)}",
+        f"Rescued by single requests: {len(rescued)} of {len(asked)} asked",
+        f"Still without advice: {len(lacking)}" + "".join(f"\n  {cid}" for cid in lacking),
+        f"Errors: {len(errors)}" + "".join(f"\n  {e}" for e in errors),
+        "PASS: every finding the cut reply left out got advice from its own request" if passed else
+        "FAIL: the batch was refused, so no short reply was handled" if out["refused"] else
+        "FAIL: the reply was not short after the cut" if not (out["short"] or errors) else
+        "FAIL: not every finding ended with advice",
+    ]
+    return "\n".join(clean(line) for line in "\n".join(lines).split("\n")), 2 if errors else 0 if passed else 1
 
 
 def fix_problems(case: dict, fix: str) -> list[str]:
@@ -316,7 +360,11 @@ def main(argv=None) -> int:
     parser.add_argument("--model", choices=list(PRICES), default="claude-sonnet-5-5")
     parser.add_argument("--runs", type=int, choices=range(1, 11), default=1, metavar="1..10")
     parser.add_argument("--save", type=Path, metavar="DIR", help="write every reply and results.json to DIR/<model>")
+    parser.add_argument("--short-reply", action="store_true",
+                        help="score nothing: cut one real batch reply to 2 items and report the single requests")
     args = parser.parse_args(argv)
+    if args.short_reply and (args.runs != 1 or args.save):
+        parser.error("--short-reply is one batch that is not scored or saved: leave out --runs and --save")
 
     save = args.save / args.model if args.save else None
     if save and save.exists():
@@ -332,7 +380,14 @@ def main(argv=None) -> int:
     def call(records, **single):
         return tf.claude_call(records, api_key, model=args.model, fallbacks=None, **single)
 
-    runs = run_eval(cases, args.model, args.runs, call, save, lambda records: call(records, **tf.SINGLE))
+    def call_one(records):
+        return call(records, **tf.SINGLE)
+
+    if args.short_reply:
+        text, code = probe_short_reply(cases, args.model, call, call_one)
+        print(text)
+        return code
+    runs = run_eval(cases, args.model, args.runs, call, save, call_one)
     result = score(cases, runs, args.model)
     if save:
         (save / "results.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
