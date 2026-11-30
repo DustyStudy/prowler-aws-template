@@ -642,6 +642,100 @@ ALLOW = '{"Effect": "Allow", "Principal": {"AWS": "*"}, "Action": "s3:GetObject"
      ["destructive", "opens_access"]),
     ('resource "aws_s3_bucket_policy" "b" {\n  policy = <<EOF\n'
      + json.dumps({"Statement": [json.loads(DENY)]}, indent=2) + "\nEOF\n}", ["overwrites_policy"]),
+    # explicit openings beyond a CIDR or a managed policy, each with the closing form that must not warn
+    ("aws s3api put-bucket-acl --bucket <resource> --acl public-read", ["opens_access"]),
+    ("aws s3api put-bucket-acl --bucket <resource> --acl public-read-write", ["opens_access"]),
+    ("aws s3api put-object-acl --bucket <resource> --key <resource> --acl=authenticated-read", ["opens_access"]),
+    ('resource "aws_s3_bucket_acl" "b" { acl = "public-read" }', ["opens_access"]),
+    ("aws s3api put-bucket-acl --bucket <resource> --acl private", []),
+    ('resource "aws_s3_bucket_acl" "b" { acl = "private" }', []),
+    ("aws s3api put-bucket-acl --bucket <resource> --acl bucket-owner-full-control", []),
+    ("aws s3api put-bucket-acl --bucket <resource> "
+     "--grant-read uri=http://acs.amazonaws.com/groups/global/AllUsers", ["opens_access"]),
+    ("aws s3api put-bucket-acl --bucket <resource> "
+     "--grant-write uri=http://acs.amazonaws.com/groups/global/AuthenticatedUsers", ["opens_access"]),
+    ("aws s3api put-bucket-acl --bucket <resource> "
+     "--grant-write uri=http://acs.amazonaws.com/groups/s3/LogDelivery", []),
+    ("aws s3api get-bucket-acl --bucket <resource> "
+     "--query Grants[?Grantee.URI=='http://acs.amazonaws.com/groups/global/AllUsers']", []),  # only reads
+    ("aws s3api put-public-access-block --bucket <resource> --public-access-block-configuration "
+     "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true", []),
+    ("aws s3api put-public-access-block --bucket <resource> --public-access-block-configuration "
+     "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=true",
+     ["opens_access"]),
+    ("aws s3control put-public-access-block --account-id <account> --public-access-block-configuration "
+     "'{\"BlockPublicAcls\": true, \"RestrictPublicBuckets\": false}'", ["opens_access"]),
+    ('resource "aws_s3_bucket_public_access_block" "b" {\n  block_public_acls = true\n  block_public_policy = true\n'
+     "  ignore_public_acls = true\n  restrict_public_buckets = true\n}", []),
+    ('resource "aws_s3_bucket_public_access_block" "b" {\n  block_public_acls = true\n  block_public_policy = true\n'
+     "  ignore_public_acls       = false\n  restrict_public_buckets = true\n}", ["opens_access"]),
+    ("block_public_acls = false", ["opens_access"]),
+    ("block_public_policy = false", ["opens_access"]),
+    ("restrict_public_buckets = false", ["opens_access"]),
+    # a delete- that opens
+    ("aws s3api delete-public-access-block --bucket <resource>", ["destructive", "opens_access"]),
+    ("aws s3control delete-public-access-block --account-id <account>", ["destructive", "opens_access"]),
+    (f"{LIST_ADMIN}\naws s3api delete-public-access-block --bucket <resource>", ["destructive", "opens_access"]),
+    ("aws s3api get-public-access-block --bucket <resource>", []),
+    (f"{LIST_ADMIN}\naws s3api get-public-access-block --bucket <resource>", []),
+    ("aws rds modify-db-instance --db-instance-identifier <resource> --publicly-accessible", ["opens_access"]),
+    ("aws rds modify-db-instance --db-instance-identifier <resource> --no-publicly-accessible --apply-immediately", []),
+    ('resource "aws_db_instance" "d" { publicly_accessible = true }', ["opens_access"]),
+    ('resource "aws_db_instance" "d" { publicly_accessible = false }', []),
+    ("aws rds describe-db-instances --query 'DBInstances[?PubliclyAccessible==`true`].DBInstanceIdentifier'", []),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission 'Add=[{Group=all}]'",
+     ["opens_access"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission '{\"Add\": [{\"Group\": \"all\"}]}'",
+     ["opens_access"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission 'Remove=[{Group=all}]'",
+     ["destructive"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --launch-permission 'Add=[{UserId=<account>}]'", []),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --attribute createVolumePermission "
+     "--operation-type add --group-names all", ["opens_access"]),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --group-names all \\\n"
+     "  --attribute createVolumePermission --operation-type add", ["opens_access"]),
+    ("aws ec2 modify-image-attribute --image-id <resource> --operation-type add --user-groups all",
+     ["opens_access"]),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --attribute createVolumePermission "
+     "--operation-type remove --group-names all", ["destructive"]),
+    ("aws ec2 modify-snapshot-attribute --snapshot-id <resource> --operation-type remove --group-names all\n"
+     "aws ec2 modify-snapshot-attribute --snapshot-id <resource> --operation-type add --user-ids <account>",
+     ["destructive"]),
+    ('resource "aws_ami_launch_permission" "p" { group = "all" }', ["opens_access"]),
+    ("aws rds modify-db-snapshot-attribute --db-snapshot-identifier <resource> --attribute-name restore "
+     "--values-to-add all", ["opens_access"]),
+    ("aws rds modify-db-snapshot-attribute --db-snapshot-identifier <resource> --attribute-name restore "
+     "--values-to-remove all", ["destructive"]),
+    ("aws rds modify-db-snapshot-attribute --db-snapshot-identifier <resource> --attribute-name restore "
+     "--values-to-add <account>", []),
+    ('aws lambda add-permission --function-name <resource> --statement-id s --action lambda:InvokeFunction '
+     '--principal "*"', ["opens_access"]),
+    ("aws lambda add-permission --function-name <resource> --statement-id s --action lambda:InvokeFunction "
+     "--principal '*'", ["opens_access"]),
+    ('resource "aws_lambda_permission" "p" { principal = "*" }', ["opens_access"]),
+    ("aws lambda add-permission --function-name <resource> --statement-id s --action lambda:InvokeFunction "
+     "--principal s3.amazonaws.com --source-account <account>", []),
+    ("aws lambda remove-permission --function-name <resource> --statement-id s", ["destructive"]),
+    ("aws lambda create-function-url-config --function-name <resource> --auth-type NONE", ["opens_access"]),
+    ("aws lambda update-function-url-config --function-name <resource> --auth-type AWS_IAM", []),
+    ('resource "aws_lambda_function_url" "u" { authorization_type = "NONE" }', ["opens_access"]),
+    ('resource "aws_lambda_function_url" "u" { authorization_type = "AWS_IAM" }', []),
+    ("aws eks update-cluster-config --name <resource> --resources-vpc-config endpointPublicAccess=true",
+     ["opens_access"]),
+    ("aws eks update-cluster-config --name <resource> "
+     "--resources-vpc-config endpointPublicAccess=false,endpointPrivateAccess=true", []),
+    ("vpc_config { endpoint_public_access = true }", ["opens_access"]),
+    ("vpc_config {\n  endpoint_private_access = true\n  endpoint_public_access = false\n}", []),
+    ("aws iam attach-role-policy --role-name <resource> --policy-arn arn:aws:iam::aws:policy/PowerUserAccess",
+     ["opens_access"]),
+    ("aws iam attach-user-policy --user-name <resource> --policy-arn arn:aws:iam::aws:policy/IAMFullAccess",
+     ["opens_access"]),
+    ("aws iam detach-role-policy --role-name <resource> --policy-arn arn:aws:iam::aws:policy/PowerUserAccess",
+     ["destructive"]),
+    ("aws iam attach-role-policy --role-name <resource> --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess", []),
+    # known and not matched: a public subnet is often meant, and _allows_everyone reads principals only
+    ("aws ec2 modify-subnet-attribute --subnet-id <resource> --map-public-ip-on-launch", []),
+    ('{"Effect": "Allow", "Action": "*", "Resource": "*"}', []),
     # restores_key
     ("aws kms cancel-key-deletion --key-id <resource> && aws kms enable-key --key-id <resource>", ["restores_key"]),
     ("aws kms enable-key --key-id <resource>", ["restores_key"]),
@@ -922,7 +1016,8 @@ def test_a_missing_or_invalid_config_means_no_context_and_the_report_still_goes_
 def test_risky_stays_fast_on_a_long_fix():
     start = time.monotonic()
     for part in ("revoke 0.0.0.0/0; ", '{"Principal": "*", ', '{"Principal": ["a", ', '"Effect": "Deny", ',
-                 "aws sns set-topic-attributes ", "update-detector "):
+                 "aws sns set-topic-attributes ", "update-detector ", "--operation-type add ",
+                 "--group-names all ", "acl " + " " * 50):
         tf.risky(part * 20_000)
     tf.risky("aws iam list-roles " + "--cidr 0.0.0.0/0 " * 20_000 + "x")
     tf.risky("aws " + "--a b " * 20_000 + "iam list-roles 0.0.0.0/0")

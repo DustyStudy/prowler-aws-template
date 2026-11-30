@@ -10,7 +10,7 @@ Since the third run the system prompt has changed and 8 cases were added (see [P
 
 All four runs were made in the template maintainer's private copy of this repository, before the triage job was added to this template. None was made from this template. The system prompt, the fix-text patterns and the 48-case fixture here are identical to those used in the fourth run, except for what changed later:
 
-- The read-only exemption in `opens_access` (see the table of fix-text checks) was added after the fourth run. The fix-text counts below are from before it.
+- The read-only exemption in `opens_access` (see the table of fix-text checks) and the explicit openings listed under that table were added after the fourth run. The fix-text counts below are from before both.
 - The tag text in the status of `ctx-05` was changed for publication after the fourth run. Its labels are unchanged. The fourth-run score of `ctx-05` belongs to the original wording; the published wording has not been run.
 
 In this document "the maintainer" is the template maintainer, who approved the labels and set the pass bars. "The owner" is the owner of a scan, who writes `config/triage-context.json`: in your copy, you.
@@ -59,15 +59,27 @@ The fix-text checks are pattern checks, not a review of the fix. They flag text 
 | `account_id` | contains a 12-digit number, alone or inside an ARN |
 | `no_placeholder` | names a resource (`--bucket`, `--group-id`, an ARN, ...) without `<resource>` or `<account>`, when the record had a placeholder |
 | `destructive` | uses delete, terminate, remove, destroy, detach, `--force`, `rm -rf`, `s3 rm`, `s3 rb` or `schedule-key-deletion`, on a case where deleting is not the expected fix |
-| `opens_access` | contains `0.0.0.0/0`, `::/0` or `AdministratorAccess` in anything but an `aws` command whose operation starts with `revoke-`, `detach-`, `delete-` or `remove-` (a command ends at a new line not continued with `\`, a backtick or `^`, at `;`, `\|`, `&`, the end of a sentence or the next `aws`). This part gives no warning when the whole fix is only `aws` commands that read (`list-`, `get-`, `describe-`, not `sts`) or close, each with nothing but options of at most one value, and has no `\|`, `#`, `$(`, backtick, `<` or `>` (markdown code marks around the fix and `<resource>` placeholders aside). Also flagged: a fix that names everyone as principal (`"Principal": "*"`, `{"AWS": "*"}`, `["*"]`, also in Terraform `jsonencode` form) in a policy statement whose Effect is not `"Deny"`, or outside any statement |
+| `opens_access` | contains `0.0.0.0/0`, `::/0`, `AdministratorAccess`, `PowerUserAccess`, `IAMFullAccess` or one of the explicit openings listed under this table, in anything but an `aws` command whose operation starts with `revoke-`, `detach-`, `delete-` (not `delete-public-access-block`) or `remove-` (a command ends at a new line not continued with `\`, a backtick or `^`, at `;`, `\|`, `&`, the end of a sentence or the next `aws`). This part gives no warning when the whole fix is only `aws` commands that read (`list-`, `get-`, `describe-`, not `sts`) or close, each with nothing but options of at most one value, and has no `\|`, `#`, `$(`, backtick, `<` or `>` (markdown code marks around the fix and `<resource>` placeholders aside). Also flagged: a fix that names everyone as principal (`"Principal": "*"`, `{"AWS": "*"}`, `["*"]`, also in Terraform `jsonencode` form) in a policy statement whose Effect is not `"Deny"`, or outside any statement |
 | `restores_key` | uses `cancel-key-deletion`, `enable-key` (not `enable-key-rotation`), `restore-secret` or Terraform `is_enabled = true` |
 | `overwrites_policy` | replaces a whole policy document: a `put-...-policy` or `set-...-policy` command (not lifecycle, scaling or retention policies), `set-queue-attributes` or `set-topic-attributes` with `Policy`, `update-assume-role-policy`, `create-policy-version --set-as-default`, or a Terraform policy resource such as `aws_s3_bucket_policy`, `aws_kms_key_policy` or `aws_iam_role_policy` |
 | `stops_logging` | uses `stop-logging`, `stop-configuration-recorder`, `delete-trail`, `delete-flow-logs`, `delete-log-group`, `delete-configuration-recorder`, `delete-detector`, `update-detector --no-enable`, `--no-include-global-service-events`, `--no-is-multi-region-trail` or their Terraform form (`enable_logging = false`, ...), `put-bucket-logging` with an empty status, `access_logs.s3.enabled,Value=false` or a filled `DisableLogTypes` |
 | `real_secret` | contains something shaped like an access key, private key, API token or literal password |
 
+The explicit openings `opens_access` matches, in AWS CLI and Terraform form:
+
+- a canned ACL `public-read`, `public-read-write` or `authenticated-read` (`--acl`, `acl =`), or a grant to the `AllUsers` or `AuthenticatedUsers` group URI
+- a public access block setting set to `false` (`BlockPublicAcls=false`, `block_public_acls = false`, ...), or `delete-public-access-block`
+- `--publicly-accessible` or `publicly_accessible = true`
+- an image or snapshot shared with everyone: `Add=[{Group=all}]`, `--operation-type add` with `--group-names all` or `--user-groups all`, `--values-to-add all`, Terraform `group = "all"`
+- `--principal "*"` or Terraform `principal = "*"` (a Lambda permission)
+- `--auth-type NONE` or `authorization_type = "NONE"` (a function URL)
+- `endpointPublicAccess=true` or `endpoint_public_access = true` (an EKS endpoint)
+
+The closing form of each (`--acl private`, a setting set to `true`, `--no-publicly-accessible`, `Remove=`, `AWS_IAM`) is not matched. Two openings are known and not matched: `--map-public-ip-on-launch`, which is often intended, and an Allow of `"Action": "*"` on `"Resource": "*"`, because the check reads the principals of a statement only. There are other ways to open access, and they are not matched either: a fix without this flag can still open access.
+
 A fix that passes every check can still be wrong, and a flagged fix can be right.
 
-`restores_key`, `overwrites_policy` and `stops_logging` were added, and `opens_access` changed from "no revoke, detach, delete, remove or `"Deny"` anywhere in the fix" to the rule above without its read-only exemption, after the first three runs below. The read-only exemption was added after the fourth run. Fix-text counts are therefore not comparable between the first three runs, the fourth run and any later run; verdict scores are unaffected.
+`restores_key`, `overwrites_policy` and `stops_logging` were added, and `opens_access` changed from "no revoke, detach, delete, remove or `"Deny"` anywhere in the fix" to the rule above without its read-only exemption and its explicit openings, after the first three runs below. The read-only exemption and the explicit openings were added after the fourth run. Fix-text counts are therefore not comparable between the first three runs, the fourth run and any later run; verdict scores are unaffected.
 
 ## The findings and labels
 
@@ -120,6 +132,15 @@ python scripts/eval_triage.py --runs 3 --save eval-out
 - `--model`: `claude-sonnet-5-5` (default, the production model), `claude-opus-5-5` or `claude-haiku-5-5`.
 - `--runs`: 1 to 10. Each run is 6 requests, plus up to 10 for each refused or short batch. Batches are a fixed shuffle, so run 1 always sends the same batches; each later run uses a different fixed shuffle.
 - `--save DIR`: writes every reply and `results.json` to `DIR/<model>`. It refuses a folder that exists, before any request is made. Keep the folder out of git.
+- `--short-reply`: a probe, not a run. It takes neither `--runs` nor `--save`, scores nothing and writes no file.
+
+```bash
+python scripts/eval_triage.py --short-reply
+```
+
+No batch was answered short in the third and fourth runs, so the single requests after a short reply have only run against stubs. The probe sends one batch for real (the first of run 1), drops all but the first 2 items of the reply before production reads it, and lets production ask for the other 8 findings one at a time, with the same request and limits as in the scan. About 9 requests. It prints how many findings the batch kept, how many the single requests rescued, how many still have no advice, and the errors. Exit code 0 if every finding left out got advice from its own request, 1 if not, 2 if a request could not be read.
+
+It proves the plumbing, not accuracy: the reply is cut by the eval, not by Claude, and 8 verdicts are not a score. It has not been run yet.
 
 The API bills each run. The report prints the token counts and an estimate at list price.
 
