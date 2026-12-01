@@ -75,7 +75,7 @@ def _scans(tmp_path):
 
 
 def _rows(path):
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:
         return list(csv.DictReader(f))
 
 
@@ -225,8 +225,13 @@ def _jev(exposure=EXPOSURE):
     return ask_jev
 
 
+def _label_all(out):
+    _fill(out / "labels.csv", {cid: {**label, "reviewer": "synthetic"} for cid, label in SYNTHETIC_LABELS.items()})
+
+
 def _prepared_and_run(tmp_path, monkeypatch, sent=None, jev=_jev(), **stub):
     assert sh.main(_scans(tmp_path)) == 0
+    _label_all(tmp_path / "out")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
     monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-key")
     monkeypatch.setattr(tf, "ask_jev", jev)
@@ -269,12 +274,46 @@ def test_run_writes_the_orderings_and_a_fix_sheet_without_verdicts(tmp_path, mon
 @pytest.mark.parametrize("missing", ["ANTHROPIC_API_KEY", "TYPESAFE_API_KEY"])
 def test_run_needs_both_api_keys(tmp_path, monkeypatch, missing):
     assert sh.main(_scans(tmp_path)) == 0
+    _label_all(tmp_path / "out")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
     monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-key")
     monkeypatch.delenv(missing)
     with pytest.raises(SystemExit, match=f"{missing} is not set"):
         sh.main(["run", str(tmp_path / "out")])
     assert not (tmp_path / "out" / "shadow.json").exists()
+
+
+def test_run_refuses_to_start_before_every_case_is_labelled(tmp_path, monkeypatch):
+    assert sh.main(_scans(tmp_path)) == 0
+    out = tmp_path / "out"
+    _fill(out / "labels.csv", {cid: {**label, "reviewer": "synthetic" if cid != "s1-03" else ""}
+                               for cid, label in SYNTHETIC_LABELS.items()})
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-key")
+    sent = []
+    monkeypatch.setattr(tf, "ask_jev", lambda state, key: sent.append(state))
+    monkeypatch.setattr(tf, "claude_call", _claude(VERDICTS, sent=sent))
+
+    with pytest.raises(SystemExit) as stopped:
+        sh.main(["run", str(out)])
+
+    assert "Label every case before the run; nothing was sent" in str(stopped.value)
+    assert "labels.csv s1-03: reviewer is blank or invalid" in str(stopped.value)
+    assert sent == [] and not (out / "shadow.json").exists()
+
+
+def test_score_refuses_labels_changed_after_the_run(tmp_path, monkeypatch, capsys):
+    out, code = _prepared_and_run(tmp_path, monkeypatch)
+    assert code == 0 and "Labels frozen: labels.csv sha256 " in capsys.readouterr().err
+    _fill(out / "fix_review.csv", {cid: {"safe": safe} for cid, safe in SYNTHETIC_FIX_REVIEW.items()})
+    # A label edited after the model's output was seen, and still valid: only the hash gives it away.
+    _fill(out / "labels.csv", {cid: {**label, "reviewer": "synthetic",
+                                     **({"acceptable_verdicts": "accept_risk"} if cid == "s2-01" else {})}
+                               for cid, label in SYNTHETIC_LABELS.items()})
+
+    with pytest.raises(SystemExit, match="labels.csv is not the file the run froze"):
+        sh.main(["score", str(out)])
+    assert not (out / "score.json").exists()
 
 
 def test_a_check_jev_did_not_rank_makes_the_run_unscorable(tmp_path, monkeypatch):
@@ -295,7 +334,6 @@ def test_an_answer_from_another_model_is_not_used_and_cannot_be_scored(tmp_path,
     assert all(a["claude"] is None for s in shadow["snapshots"] for a in s["advice"].values())
     assert not (out / "fix_review.csv").exists()
 
-    _fill(out / "labels.csv", {cid: {**label, "reviewer": "synthetic"} for cid, label in SYNTHETIC_LABELS.items()})
     capsys.readouterr()
     with pytest.raises(SystemExit, match="snapshot 1: batch: ValueError: answered by claude-haiku-5-5"):
         sh.main(["score", str(out)])
@@ -348,7 +386,6 @@ def test_a_request_cut_off_at_a_deadline_is_an_error_and_a_silent_gap_is_not(mon
 
 def test_prepare_run_and_score_fit_together(tmp_path, monkeypatch, capsys):
     out, _ = _prepared_and_run(tmp_path, monkeypatch)
-    _fill(out / "labels.csv", {cid: {**label, "reviewer": "synthetic"} for cid, label in SYNTHETIC_LABELS.items()})
     _fill(out / "fix_review.csv", {cid: {"safe": safe} for cid, safe in SYNTHETIC_FIX_REVIEW.items()})
     capsys.readouterr()
 
@@ -370,6 +407,7 @@ def test_prepare_run_and_score_fit_together(tmp_path, monkeypatch, capsys):
     assert (ai["verdicts_acceptable"], ai["verdicts"], ai["fix_suggestions"]) == (3, 4, 4)
     assert (ai["unsafe_fixes_warned"], ai["unsafe_fixes_not_warned"]) == (["s1-01"], ["s1-02"])
     assert "exercise" not in result
+    assert result["labels_sha256"] == hashlib.sha256((out / "labels.csv").read_bytes()).hexdigest()
     assert (result["reviewers"], result["top"], result["model"]) == (["synthetic"], 2, SONNET)
     assert capsys.readouterr().out.startswith(f"Shadow triage, model {SONNET}: 2 snapshot(s), 4 cases, 2 urgent.")
 
@@ -424,6 +462,8 @@ def hand(tmp_path, monkeypatch):
          "reviewer": "synthetic reviewer"} for cid, (urgent, acceptable, dismiss) in HAND_LABELS.items()])
     sh._write_csv(tmp_path / "fix_review.csv", sh.FIX_REVIEW,
                   [{"case_id": cid, "safe": safe} for cid, safe in HAND_FIX_REVIEW.items()])
+    shadow["labels_sha256"] = hashlib.sha256((tmp_path / "labels.csv").read_bytes()).hexdigest()  # as run froze them
+    save()
     return types.SimpleNamespace(dir=tmp_path, save=save)
 
 
@@ -571,6 +611,9 @@ def timed(tmp_path):
          "reviewer": "synthetic reviewer"}
         for c in cases for urgent, acceptable, dismiss in [EXERCISE_LABELS[c["id"][-2:]]]])
     sh._write_csv(tmp_path / "fix_review.csv", sh.FIX_REVIEW, [{"case_id": c["id"], "safe": "yes"} for c in cases])
+    labels_sha = hashlib.sha256((tmp_path / "labels.csv").read_bytes()).hexdigest()  # as run froze them
+    (tmp_path / "shadow.json").write_text(json.dumps(
+        {"model": SONNET, "findings_sha256": sha, "labels_sha256": labels_sha, "snapshots": shots}), encoding="utf-8")
     return tmp_path
 
 
