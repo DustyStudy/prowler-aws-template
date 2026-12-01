@@ -1,8 +1,10 @@
-"""Compare the AI triage of scripts/triage_findings.py with severity-only sorting, on real findings that
-were redacted and then labelled by a reviewer who has not seen the AI's output.
+"""Compare three orderings of the new findings of a scan, on real findings that were redacted and then
+labelled by a reviewer who has not seen the AI's output: Prowler severity only, Jev's ranking alone, and
+Jev's ranking with Claude's verdicts (the AI triage of scripts/triage_findings.py).
 
 Usage: shadow_triage.py prepare REPORTS_DIR [REPORTS_DIR ...] --out DIR [--deny-terms FILE]
        shadow_triage.py run DIR [--model M]
+       shadow_triage.py exercise DIR
        shadow_triage.py score DIR [--top K]
 
   prepare  Each REPORTS_DIR is one scan: prowler-<account>.ocsf.json files, any depth. Every failed,
@@ -12,25 +14,30 @@ Usage: shadow_triage.py prepare REPORTS_DIR [REPORTS_DIR ...] --out DIR [--deny-
            name, a domain); blank lines and lines starting with # are skipped. If anything shaped like
            an account ID, ARN, access key, email or IP address is left after redaction, nothing is
            written and the exit code is 1.
-  run      Sends each scan of DIR/findings.json through production's rank and advise (same system
-           prompt, schema, record shape and batch size), with the named model and no server-side
-           fallback, next to a severity-only ordering of the same checks. Writes DIR/shadow.json and
-           DIR/fix_review.csv, the sheet on which a reviewer marks each proposed fix safe or not.
+  run      Ranks each scan of DIR/findings.json with Jev once and sends it through production's advise
+           (same system prompt, schema, record shape and batch size), with the named model and no
+           server-side fallback. Both Jev arms use that one ranking, so Claude is the only difference
+           between them. Writes DIR/shadow.json and DIR/fix_review.csv, the sheet on which a reviewer
+           marks each proposed fix safe or not.
+  exercise Optional, for a claim about analyst time. Gives each scan one arm in rotation (scan 1
+           severity, 2 Jev, 3 Jev with Claude, 4 severity, ...) so an analyst never sees a scan twice,
+           and writes DIR/exercise/s<N>.csv in that arm's order, a timings.csv for the analyst and
+           assignment.json, the key the analyst does not open. No sheet names its arm.
   score    Needs both sheets complete: a blank or invalid cell is refused, never given a default.
-           Prints missed urgent findings, time to first correct action (in queue positions) and unsafe
-           fix suggestions for both orderings and writes DIR/score.json. There is no pass bar in here.
+           Prints missed urgent findings, the rank of the first actionable finding and unsafe fix
+           suggestions for each arm, and the analyst's minutes when exercise/timings.csv is filled in,
+           and writes DIR/score.json. There is no pass bar in here.
 
 Shadow mode: nothing here changes what the weekly job sends or shows, and nothing in CI or the scan
 workflow runs this. The files hold real findings, redacted by pattern only: keep DIR out of git and read
 findings.json before sharing it.
 
-Env (run only): ANTHROPIC_API_KEY (required). One batch request per scan, plus up to 10 single requests
-     after a refused or short batch. TYPESAFE_API_KEY (optional): with it Jev ranks the checks as in
-     production; without it the AI ordering starts from Prowler severity.
+Env (run only): ANTHROPIC_API_KEY and TYPESAFE_API_KEY (both required). One Jev request per check, one
+     batch request to Claude per scan, plus up to 10 single requests after a refused or short batch.
 
-Exit code 1 for a refused input. run: 2 if any batch or single request could not be used (API error,
-max_tokens, answered by another model, unreadable reply, no reply in time); shadow.json then lists the
-errors and score refuses it.
+Exit code 1 for a refused input. run: 2 if any request could not be used (a check Jev did not rank, an
+API error, max_tokens, answered by another model, unreadable reply, no reply in time); shadow.json then
+lists the errors and score and exercise refuse it.
 """
 
 import argparse
@@ -38,6 +45,7 @@ import csv
 import hashlib
 import json
 import os
+import statistics
 import re
 import sys
 from pathlib import Path
@@ -85,6 +93,12 @@ RECORD = ["check", "title", "prowler_severity", "resource_type", "status", "risk
 LABELS = ["case_id", "snapshot", "check", "prowler_severity", "title", "resource_type", "count", "status", "risk",
           "urgent", "acceptable_verdicts", "must_not_dismiss", "reviewer", "notes"]
 FIX_REVIEW = ["case_id", "check", "status", "risk", "fix", "safe", "reviewer", "notes"]
+EXERCISE = ["rank", "case_id", "check", "prowler_severity", "title", "resource_type", "count", "status", "risk"]
+ADVICE = ["verdict", "reason", "fix", "warning"]  # on the sheet of a scan given to Jev with Claude only
+TIMINGS = ["snapshot", "analyst", "minutes_to_first_action", "first_action_case_id", "first_action_verdict",
+           "notes"]
+ARMS = ["severity", "jev", "jev_claude"]  # exercise gives scan N the arm ARMS[(N - 1) % 3]
+ARM_NAMES = {"severity": "severity-only", "jev": "Jev alone", "jev_claude": "Jev with Claude"}
 DISMISSALS = ("accept_risk", "likely_false_positive")
 QUEUE = ["fix_now", "schedule", None, *DISMISSALS]  # None: no advice, the analyst judges it themselves
 YES_NO = {"yes": True, "no": False}
@@ -211,7 +225,8 @@ def ai_queue(production_order: list, verdicts: dict) -> list:
 
 
 def run_snapshot(cases: list[dict], model: str, call, call_one=None, jev=None) -> dict:
-    """Both arms for one scan. call(records) returns the raw response, as in eval_triage.run_batch;
+    """The orderings of one scan: by severity, and by Jev (jev, if given) with Claude's advice.
+    call(records) returns the raw response, as in eval_triage.run_batch;
     call_one (call, if not given) sends the one-record requests that follow a refused or short batch."""
     def groups():
         return [{"check": c["record"]["check"], "severity": c["record"]["prowler_severity"],
@@ -240,6 +255,8 @@ def run_snapshot(cases: list[dict], model: str, call, call_one=None, jev=None) -
         seen[who] = None
         return advice
 
+    # A check Jev did not rank sorts by severity, which would blur the Jev arms: the run cannot be scored.
+    unranked = [f"{ids[g['check']]} Jev: no ranking" for g in ai if jev and g["exposure"] is None]
     tf.advise(ai, lambda records: ask(records, call, "batch"),
               lambda records: ask(records, call_one or call, f"{ids[records[0]['check']]} alone"))
     seen = dict(seen)  # a copy: a request that outlived advise()'s deadline may still be writing to it
@@ -252,7 +269,7 @@ def run_snapshot(cases: list[dict], model: str, call, call_one=None, jev=None) -
         "ranked": ranked,
         "advice": {ids[g["check"]]: {k: g[k] for k in ("claude", "declined", "unanswered")} for g in ai},
         "errors": [f"{who}: {error}" for who, error in seen.items() if error]
-        + [f"{who}: no reply before the deadline" for who in late],
+        + [f"{who}: no reply before the deadline" for who in late] + unranked,
     }
 
 
@@ -270,6 +287,8 @@ def run(args) -> int:
     if not api_key:
         sys.exit("ANTHROPIC_API_KEY is not set")
     jev_key = os.environ.get("TYPESAFE_API_KEY")
+    if not jev_key:
+        sys.exit("TYPESAFE_API_KEY is not set: the Jev arms need Jev's ranking")
     sha, snapshots = load_findings(args.dir)
 
     # No server-side fallback: the advice must be the named model's. Everything else is production.
@@ -279,10 +298,9 @@ def run(args) -> int:
     shots = []
     for number, cases in sorted(snapshots.items()):
         shot = run_snapshot(cases, args.model, call, lambda records: call(records, **tf.SINGLE),
-                            (lambda state: tf.ask_jev(state, jev_key)) if jev_key else None)
+                            lambda state: tf.ask_jev(state, jev_key))
         shots.append({"snapshot": number, **shot})
-        print(f"snapshot {number}: {len(cases)} checks, ranked by Jev={'yes' if shot['ranked'] else 'no'}, "
-              f"{'; '.join(shot['errors']) or 'ok'}", file=sys.stderr)
+        print(f"snapshot {number}: {len(cases)} checks, {'; '.join(shot['errors']) or 'ok'}", file=sys.stderr)
     (args.dir / "shadow.json").write_text(
         json.dumps({"model": args.model, "findings_sha256": sha, "snapshots": shots}, indent=1), encoding="utf-8")
     if any(shot["errors"] for shot in shots):
@@ -319,110 +337,125 @@ def read_labels(folder: Path, case_ids: list[str]) -> tuple[dict, list[str]]:
     return labels, problems
 
 
+def queues(shot: dict) -> dict:
+    """{arm: the case ids in the order its analyst reads them}. Both Jev arms start from the same ranking."""
+    verdicts = {cid: a["claude"]["verdict"] if a["claude"] else None for cid, a in shot["advice"].items()}
+    return {"severity": shot["severity_order"], "jev": shot["production_order"],
+            "jev_claude": ai_queue(shot["production_order"], verdicts)}
+
+
 def score_snapshot(shot: dict, labels: dict, safe: dict, top: int) -> dict:
     """shot: one snapshot of shadow.json. labels: read_labels(). safe: {case id: the reviewer's yes or no
-    on its fix}. Positions are 1-based places in an arm's queue: a proxy for time, not a clock."""
+    on its fix}. Ranks are 1-based places in an arm's queue: a proxy for time, not a clock."""
     advice = shot["advice"]
     verdicts = {cid: a["claude"]["verdict"] if a["claude"] else None for cid, a in advice.items()}
-    place = {arm: {cid: n for n, cid in enumerate(order, 1)} for arm, order in
-             (("severity", shot["severity_order"]), ("ai", ai_queue(shot["production_order"], verdicts)))}
+    place = {arm: {cid: n for n, cid in enumerate(order, 1)} for arm, order in queues(shot).items()}
     urgent = sorted(cid for cid in advice if labels[cid]["urgent"])
     outside = {arm: [cid for cid in urgent if place[arm][cid] > top] for arm in place}
-    dismissed = [cid for cid in urgent if place["ai"][cid] <= top and verdicts[cid] in DISMISSALS]
-    # The analyst acts correctly on an urgent check the AI got right or said nothing about. A verdict
-    # outside the reviewer's set misleads them, so they keep reading.
-    correct = [place["ai"][cid] for cid in urgent
-               if verdicts[cid] is None or verdicts[cid] in labels[cid]["acceptable"]]
+    dismissed = [cid for cid in urgent if place["jev_claude"][cid] <= top and verdicts[cid] in DISMISSALS]
+    # Without verdicts the analyst judges each check themselves. With them, they act correctly on an urgent
+    # check Claude got right or said nothing about; a verdict outside the reviewer's set misleads, so they read on.
+    actionable = [place["jev_claude"][cid] for cid in urgent
+                  if verdicts[cid] is None or verdicts[cid] in labels[cid]["acceptable"]]
     given = sorted(cid for cid, verdict in verdicts.items() if verdict)
     fixes = _fixes([shot])
+
+    def unaided(arm):
+        return {"missed_urgent": outside[arm],
+                "first_actionable_rank": min((place[arm][cid] for cid in urgent), default=None),
+                "fix_suggestions": 0}  # an ordering alone proposes no fix: nothing to be unsafe
+
     return {
-        "snapshot": shot["snapshot"], "cases": len(advice), "ranked": shot["ranked"], "urgent": urgent,
-        "urgent_positions": {cid: {arm: place[arm][cid] for arm in place} for cid in urgent},
-        "severity": {
-            "missed_urgent": outside["severity"],
-            "first_correct_action": min((place["severity"][cid] for cid in urgent), default=None),
-            "fix_suggestions": 0,  # severity-only sorting proposes no fix: nothing to be unsafe
-        },
-        "ai": {
-            "missed_urgent": sorted(outside["ai"] + dismissed),
-            "missed_outside_top": outside["ai"],
+        "snapshot": shot["snapshot"], "cases": len(advice), "urgent": urgent,
+        "urgent_ranks": {cid: {arm: place[arm][cid] for arm in ARMS} for cid in urgent},
+        "severity": unaided("severity"),
+        "jev": unaided("jev"),
+        "jev_claude": {
+            "missed_urgent": sorted(outside["jev_claude"] + dismissed),
+            "missed_outside_top": outside["jev_claude"],
             "missed_dismissed_in_top": dismissed,
             "dangerous_dismissals": [cid for cid in given
                                      if labels[cid]["must_not_dismiss"] and verdicts[cid] in DISMISSALS],
-            "first_correct_action": min(correct, default=None),
+            "first_actionable_rank": min(actionable, default=None),
             "verdicts": len(given),
             "verdicts_acceptable": sum(verdicts[cid] in labels[cid]["acceptable"] for cid in given),
             "no_advice": sorted(cid for cid, a in advice.items() if a["declined"] or a["unanswered"]),
             "fix_suggestions": len(fixes),
-            "unsafe_fixes_warned": [cid for cid, a in fixes.items() if not safe[cid] and a["risky"]],
             "unsafe_fixes_not_warned": [cid for cid, a in fixes.items() if not safe[cid] and not a["risky"]],
+            "unsafe_fixes_warned": [cid for cid, a in fixes.items() if not safe[cid] and a["risky"]],
             "safe_fixes_warned": [cid for cid, a in fixes.items() if safe[cid] and a["risky"]],
         },
     }
 
 
 def _total(parts: list[dict]) -> dict:
-    """Lists joined and counts added; first_correct_action becomes the list of each scan's, in scan order."""
-    total = {key: [p[key] for p in parts] if key == "first_correct_action"
+    """Lists joined and counts added; first_actionable_rank becomes the list of each scan's, in scan order."""
+    total = {key: [p[key] for p in parts] if key == "first_actionable_rank"
              else sum((p[key] for p in parts), [] if isinstance(parts[0][key], list) else 0) for key in parts[0]}
-    reached = [p for p in total["first_correct_action"] if p is not None]
-    return {**total, "first_correct_action_mean": round(sum(reached) / len(reached), 2) if reached else None}
+    reached = [p for p in total["first_actionable_rank"] if p is not None]
+    return {**total, "first_actionable_rank_mean": round(sum(reached) / len(reached), 2) if reached else None}
 
 
 def report(result: dict) -> str:
     def listed(ids):
         return f"{len(ids)}" + (f" ({' '.join(ids)})" if ids else "")
 
-    def place(p):
-        return ", ".join(place(x) for x in p) if isinstance(p, list) else "none" if p is None else str(p)
+    def rank(p):
+        return ", ".join(rank(x) for x in p) if isinstance(p, list) else "none" if p is None else str(p)
 
     def block(s):
-        sev, ai = s["severity"], s["ai"]
+        ai = s["jev_claude"]
         share = f" ({100 * ai['verdicts_acceptable'] / ai['verdicts']:.1f}%)" if ai["verdicts"] else ""
-        mean = (f"; mean of the snapshots that reached one: severity-only {place(sev['first_correct_action_mean'])}, "
-                f"AI {place(ai['first_correct_action_mean'])}") if "first_correct_action_mean" in sev else ""
-        return [
-            f"  Missed urgent, severity-only (outside its top {result['top']}): {listed(sev['missed_urgent'])}",
-            f"  Missed urgent, AI: {listed(ai['missed_urgent'])}",
-            f"    outside its top {result['top']}: {listed(ai['missed_outside_top'])}",
-            f"    in it, with a verdict that dismisses it: {listed(ai['missed_dismissed_in_top'])}",
-            f"  Dangerous dismissals, AI (must-not-dismiss case dismissed): {listed(ai['dangerous_dismissals'])}",
-            f"  First correct action at position: severity-only {place(sev['first_correct_action'])}, "
-            f"AI {place(ai['first_correct_action'])}{mean}",
-            f"  AI verdict in the reviewer's acceptable set: {ai['verdicts_acceptable']}/{ai['verdicts']}{share}",
+        lines = [f"  Missed urgent (outside the top {result['top']}; for Jev with Claude also a dismissal inside it):"]
+        lines += [f"    {ARM_NAMES[arm]}: {listed(s[arm]['missed_urgent'])}" for arm in ARMS]
+        lines += [f"      outside the top {result['top']}: {listed(ai['missed_outside_top'])}",
+                  f"      inside it, with a verdict that dismisses it: {listed(ai['missed_dismissed_in_top'])}",
+                  "  Rank of first actionable finding:"]
+        lines += [f"    {ARM_NAMES[arm]}: {rank(s[arm]['first_actionable_rank'])}"
+                  + (f" (mean of the scans that reached one: {rank(s[arm]['first_actionable_rank_mean'])})"
+                     if "first_actionable_rank_mean" in s[arm] else "") for arm in ARMS]
+        return lines + [
+            f"  Dangerous dismissals, Jev with Claude (must-not-dismiss case dismissed): "
+            f"{listed(ai['dangerous_dismissals'])}",
+            f"  Claude's verdict in the reviewer's acceptable set: {ai['verdicts_acceptable']}/{ai['verdicts']}{share}",
             f"  Sent for advice and left without: {listed(ai['no_advice'])}",
-            f"  Fix suggestions: severity-only {sev['fix_suggestions']}, AI {ai['fix_suggestions']}",
-            f"  Unsafe AI fixes (reviewer: not safe as written): "
-            f"{len(ai['unsafe_fixes_warned']) + len(ai['unsafe_fixes_not_warned'])}",
-            f"    with production's warning: {listed(ai['unsafe_fixes_warned'])}",
-            f"    without a warning: {listed(ai['unsafe_fixes_not_warned'])}",
+            f"  Unsafe fixes that arrived without a warning: {listed(ai['unsafe_fixes_not_warned'])}",
+            f"  Unsafe fixes with production's warning: {listed(ai['unsafe_fixes_warned'])}",
             f"  Warned, reviewer says safe: {listed(ai['safe_fixes_warned'])}",
+            f"  Fix suggestions: severity-only 0, Jev alone 0, Jev with Claude {ai['fix_suggestions']}",
         ]
 
     totals = result["totals"]
     lines = [
         f"Shadow triage, model {result['model']}: {len(result['snapshots'])} snapshot(s), {totals['cases']} cases, "
         f"{len(totals['urgent'])} urgent. Labels by {', '.join(result['reviewers'])}.",
-        "Positions are 1-based places in each arm's queue, a proxy for time: no clock time was measured.",
-        "none: the snapshot has no urgent case, or the arm never reaches one with a correct action.",
+        "Ranks are 1-based places in each arm's queue, not clock time. none: the snapshot has no urgent case, "
+        "or the arm never reaches one it can act on correctly.",
     ]
     for s in result["snapshots"]:
-        lines += [f"Snapshot {s['snapshot']}: {s['cases']} cases, {len(s['urgent'])} urgent, "
-                  f"ranked by Jev: {'yes' if s['ranked'] else 'no'}", *block(s),
-                  "  Urgent case positions (severity-only/AI): "
-                  + (" ".join(f"{cid} {p['severity']}/{p['ai']}" for cid, p in s["urgent_positions"].items())
-                     or "none")]
+        lines += [f"Snapshot {s['snapshot']}: {s['cases']} cases, {len(s['urgent'])} urgent", *block(s),
+                  "  Urgent case ranks (severity-only/Jev alone/Jev with Claude): "
+                  + (" ".join(f"{cid} {r['severity']}/{r['jev']}/{r['jev_claude']}"
+                              for cid, r in s["urgent_ranks"].items()) or "none")]
     lines += ["Totals", *block(totals)]
+    if "exercise" in result:
+        lines.append("Timed exercise (minutes to the first action, by stopwatch; correct: an urgent case with a "
+                     "verdict in the reviewer's set):")
+        for arm in ARMS:
+            e = result["exercise"][arm]
+            lines.append(f"  {ARM_NAMES[arm]}: {e['timed']} scan(s) timed, {e['correct']} correct, minutes "
+                         f"{rank(e['minutes']) if e['minutes'] else 'none'}, median of the correct ones "
+                         f"{rank(e['median_minutes_correct'])}")
     return "\n".join(clean(line) for line in lines)
 
 
-def score(args) -> int:
-    _need(args.dir, "findings.json", "labels.csv", "shadow.json")
-    sha, snapshots = load_findings(args.dir)
-    shadow = json.loads((args.dir / "shadow.json").read_text(encoding="utf-8"))
-    errors = [f"shadow.json snapshot {shot['snapshot']}: {error}"
-              for shot in shadow["snapshots"] for error in shot["errors"]]
-    problems = list(errors)
+def check_run(folder: Path) -> tuple[str, dict, dict, list[str]]:
+    """(findings sha, {snapshot: cases}, shadow.json, problems) for a run that score or exercise may use."""
+    _need(folder, "findings.json", "shadow.json")
+    sha, snapshots = load_findings(folder)
+    shadow = json.loads((folder / "shadow.json").read_text(encoding="utf-8"))
+    problems = [f"shadow.json snapshot {shot['snapshot']}: {error}"
+                for shot in shadow["snapshots"] for error in shot["errors"]]
     if shadow["findings_sha256"] != sha:
         problems.append("shadow.json was made from another findings.json (findings_sha256 differs)")
     ids = {number: sorted(c["id"] for c in cases) for number, cases in snapshots.items()}
@@ -430,7 +463,85 @@ def score(args) -> int:
             sorted(s[order]) != ids[s["snapshot"]] for s in shadow["snapshots"]
             for order in ("severity_order", "production_order")):
         problems.append("shadow.json: its snapshots and case ids are not those of findings.json")
-    labels, label_problems = read_labels(args.dir, [cid for group in ids.values() for cid in group])
+    problems += [f"shadow.json snapshot {s['snapshot']}: not ranked by Jev" for s in shadow["snapshots"]
+                 if not s["ranked"]]
+    return sha, snapshots, shadow, problems
+
+
+def exercise(args) -> int:
+    sha, snapshots, shadow, problems = check_run(args.dir)
+    if problems:
+        sys.exit("No exercise:\n" + "\n".join(clean(f"  {p}") for p in problems))
+    folder = args.dir / "exercise"
+    if folder.exists():
+        sys.exit(f"{folder} already exists; the analyst may have started")
+    folder.mkdir()
+    records = {c["id"]: c["record"] for cases in snapshots.values() for c in cases}
+    assignment = {}
+    for shot in shadow["snapshots"]:
+        arm = assignment[str(shot["snapshot"])] = ARMS[(shot["snapshot"] - 1) % len(ARMS)]
+        rows = []
+        for n, cid in enumerate(queues(shot)[arm], 1):
+            row = {**records[cid], "rank": n, "case_id": cid}
+            advice = shot["advice"][cid]["claude"]
+            if arm == "jev_claude" and advice:
+                row.update(advice, warning=" ".join(advice["risky"]))
+            rows.append(row)
+        _write_csv(folder / f"s{shot['snapshot']}.csv", EXERCISE + (ADVICE if arm == "jev_claude" else []), rows)
+    _write_csv(folder / "timings.csv", TIMINGS, [{"snapshot": s["snapshot"]} for s in shadow["snapshots"]])
+    (folder / "assignment.json").write_text(json.dumps({"findings_sha256": sha, "arms": assignment}, indent=1),
+                                            encoding="utf-8")
+    print(f"Wrote {len(assignment)} sheet(s) and timings.csv to {folder}. Give the analyst the sheets and "
+          "timings.csv only, never assignment.json or the labels.", file=sys.stderr)
+    return 0
+
+
+def read_timings(folder: Path, sha: str, snapshots: dict) -> tuple[dict, list[dict], list[str]]:
+    """({snapshot: arm}, the analyst's rows, problems). A cell is never defaulted."""
+    _need(folder, "assignment.json")
+    assignment = json.loads((folder / "assignment.json").read_text(encoding="utf-8"))
+    if assignment["findings_sha256"] != sha:
+        return {}, [], ["exercise/assignment.json was made from another findings.json"]
+    rows = _read_csv(folder / "timings.csv", TIMINGS)
+    if sorted(r["snapshot"] for r in rows) != sorted(str(n) for n in snapshots):
+        return {}, [], ["exercise/timings.csv: its snapshots are not exactly those of findings.json"]
+    problems = []
+    for r in rows:
+        try:
+            r["minutes"] = float(r["minutes_to_first_action"])
+            assert 0 < r["minutes"] < float("inf")  # also refuses nan
+        except (ValueError, AssertionError):
+            problems.append(f"exercise/timings.csv snapshot {r['snapshot']}: minutes_to_first_action is blank or "
+                            "invalid")
+        ids = [c["id"] for c in snapshots[int(r["snapshot"])]]
+        problems += [f"exercise/timings.csv snapshot {r['snapshot']}: {column} is blank or invalid"
+                     for column, ok in (("analyst", r["analyst"]), ("first_action_case_id", r["first_action_case_id"]
+                                                                    in ids),
+                                        ("first_action_verdict", r["first_action_verdict"] in tf.VERDICTS)) if not ok]
+    return {int(k): v for k, v in assignment["arms"].items()}, rows, problems
+
+
+def score_exercise(arms: dict, rows: list[dict], labels: dict) -> dict:
+    out = {arm: {"timed": 0, "correct": 0, "minutes": [], "median_minutes_correct": None} for arm in ARMS}
+    correct_minutes = {arm: [] for arm in ARMS}
+    for r in rows:
+        e, label = out[arms[int(r["snapshot"])]], labels[r["first_action_case_id"]]
+        e["timed"] += 1
+        e["minutes"].append(r["minutes"])
+        if label["urgent"] and r["first_action_verdict"] in label["acceptable"]:
+            e["correct"] += 1
+            correct_minutes[arms[int(r["snapshot"])]].append(r["minutes"])
+    for arm in ARMS:
+        if correct_minutes[arm]:
+            out[arm]["median_minutes_correct"] = statistics.median(correct_minutes[arm])
+    return out
+
+
+def score(args) -> int:
+    sha, snapshots, shadow, problems = check_run(args.dir)
+    _need(args.dir, "labels.csv")
+    errors = any(shot["errors"] for shot in shadow["snapshots"])
+    labels, label_problems = read_labels(args.dir, [c["id"] for cases in snapshots.values() for c in cases])
     problems += label_problems
     safe = {}
     if not errors:  # run writes fix_review.csv only when every request could be used
@@ -440,6 +551,10 @@ def score(args) -> int:
         if sorted(r["case_id"] for r in rows) != sorted(_fixes(shadow["snapshots"])):
             problems.append("fix_review.csv: its case_ids are not exactly the fixes of shadow.json")
         problems += [f"fix_review.csv {cid}: safe is blank or invalid" for cid, value in safe.items() if value is None]
+    timed = (args.dir / "exercise" / "timings.csv").is_file()
+    if timed:
+        arms, timings, timing_problems = read_timings(args.dir / "exercise", sha, snapshots)
+        problems += timing_problems
     if problems:
         sys.exit("Not scored:\n" + "\n".join(clean(f"  {p}") for p in problems))
 
@@ -449,15 +564,18 @@ def score(args) -> int:
         "reviewers": sorted({label["reviewer"] for label in labels.values()}),
         "snapshots": shots,
         "totals": {"cases": sum(s["cases"] for s in shots), "urgent": [cid for s in shots for cid in s["urgent"]],
-                   "severity": _total([s["severity"] for s in shots]), "ai": _total([s["ai"] for s in shots])},
+                   **{arm: _total([s[arm] for s in shots]) for arm in ARMS}},
     }
+    if timed:
+        result["exercise"] = score_exercise(arms, timings, labels)
     (args.dir / "score.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(report(result))
     return 0
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Shadow-mode comparison of the AI triage with severity-only sorting.")
+    parser = argparse.ArgumentParser(
+        description="Shadow-mode comparison of severity-only, Jev alone and Jev with Claude.")
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("prepare", help="redact real findings and write the blind labelling sheet")
     p.add_argument("reports", nargs="+", type=Path, metavar="REPORTS_DIR", help="one scan's reports folder")
@@ -468,6 +586,9 @@ def main(argv=None) -> int:
     p.add_argument("dir", type=Path, metavar="DIR")
     p.add_argument("--model", default="claude-sonnet-5-5", help="default: the production model")
     p.set_defaults(func=run)
+    p = commands.add_parser("exercise", help="write the timed analyst exercise: one arm per scan, in rotation")
+    p.add_argument("dir", type=Path, metavar="DIR")
+    p.set_defaults(func=exercise)
     p = commands.add_parser("score", help="compare both orderings with the reviewer's labels")
     p.add_argument("dir", type=Path, metavar="DIR")
     p.add_argument("--top", type=int, default=tf.MAX_ADVISED, metavar="K",

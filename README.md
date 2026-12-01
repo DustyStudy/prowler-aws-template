@@ -211,7 +211,7 @@ gh secret set ANTHROPIC_API_KEY
 - **The fixes are unreviewed text from a model.** They use placeholders such as `<resource>`; check a fix before running it. A fix that matches a text pattern for deleting or detaching, opening access, restoring a key or secret, replacing a whole policy, or stopping logging gets a warning above it. A fix without a warning has not been reviewed either.
 - Without the secret, or if the call fails any other way, the email has no advice.
 
-How often those verdicts dismiss a finding that matters can be measured with `scripts/eval_triage.py`, on synthetic findings. It is run by hand and needs your own API key; see [docs/TRIAGE_EVAL.md](docs/TRIAGE_EVAL.md) for the results so far and their limits. [docs/TRIAGE_SHADOW_EVAL.md](docs/TRIAGE_SHADOW_EVAL.md) describes a shadow-mode comparison with severity-only sorting on real, redacted findings labelled by a second person; it has not been run.
+How often those verdicts dismiss a finding that matters can be measured with `scripts/eval_triage.py`, on synthetic findings. It is run by hand and needs your own API key; see [docs/TRIAGE_EVAL.md](docs/TRIAGE_EVAL.md) for the results so far and their limits. [docs/TRIAGE_SHADOW_EVAL.md](docs/TRIAGE_SHADOW_EVAL.md) describes a shadow-mode comparison of severity-only sorting, Jev alone and Jev with Claude on real, redacted findings labelled by a second person; its labels are pending.
 
 ## Viewing reports
 

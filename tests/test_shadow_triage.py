@@ -214,30 +214,44 @@ SYNTHETIC_LABELS = {
 SYNTHETIC_FIX_REVIEW = {"s1-01": "no", "s1-02": "no", "s1-03": "yes", "s2-01": "yes"}
 
 
-def _prepared_and_run(tmp_path, monkeypatch, sent=None, **stub):
+# SYNTHETIC Jev scores: Jev puts the Medium ec2_sg_open first, unlike Prowler severity.
+EXPOSURE = {"ec2_sg_open": 2.0, "s3_public": 1.0, "iam_no_mfa": 0.5, "kms_rotation": 1.0}
+
+
+def _jev(exposure=EXPOSURE):
+    """A stand-in for tf.ask_jev; a check missing from exposure fails as a Jev error would."""
+    def ask_jev(state, api_key):
+        return {"exposure": exposure[state["check"]], "paid": 0.0}
+    return ask_jev
+
+
+def _prepared_and_run(tmp_path, monkeypatch, sent=None, jev=_jev(), **stub):
     assert sh.main(_scans(tmp_path)) == 0
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-key")
+    monkeypatch.setattr(tf, "ask_jev", jev)
     monkeypatch.setattr(tf, "claude_call", _claude(VERDICTS, {"ec2_sg_open": DESTRUCTIVE_FIX}, sent=sent, **stub))
     return tmp_path / "out", sh.main(["run", str(tmp_path / "out")])
 
 
-def test_run_writes_both_orderings_and_a_fix_sheet_without_verdicts(tmp_path, monkeypatch):
+def test_run_writes_the_orderings_and_a_fix_sheet_without_verdicts(tmp_path, monkeypatch):
     sent = []
     out, code = _prepared_and_run(tmp_path, monkeypatch, sent)
 
     assert code == 0
     # One batch per scan, as production sends it but for the model and the fallback; no planned context.
     assert [kwargs for _, kwargs in sent] == [{"model": SONNET, "fallbacks": None}] * 2
-    assert [r["check"] for r in sent[0][0]] == ["s3_public", "iam_no_mfa", "ec2_sg_open"]
-    assert all(list(r) == [*sh.RECORD, "exposure"] and r["exposure"] is None for records, _ in sent for r in records)
+    assert [r["check"] for r in sent[0][0]] == ["ec2_sg_open", "s3_public", "iam_no_mfa"]  # Jev's order
+    assert all(list(r) == [*sh.RECORD, "exposure"] and r["exposure"] == EXPOSURE[r["check"]]
+               for records, _ in sent for r in records)
 
     shadow = json.loads((out / "shadow.json").read_text(encoding="utf-8"))
     assert shadow["model"] == SONNET
     assert shadow["findings_sha256"] == hashlib.sha256((out / "findings.json").read_bytes()).hexdigest()
     one, two = shadow["snapshots"]
-    assert one["severity_order"] == one["production_order"] == ["s1-03", "s1-02", "s1-01"]  # no Jev key
-    assert (one["snapshot"], one["ranked"], one["errors"], two["production_order"]) == (1, False, [], ["s2-01"])
+    assert one["severity_order"] == ["s1-03", "s1-02", "s1-01"]
+    assert one["production_order"] == ["s1-01", "s1-03", "s1-02"]
+    assert (one["snapshot"], one["ranked"], one["errors"], two["production_order"]) == (1, True, [], ["s2-01"])
     assert one["advice"]["s1-01"] == {"claude": {"verdict": "fix_now", "reason": "Because.", "fix": DESTRUCTIVE_FIX,
                                                  "risky": ["destructive"]}, "declined": False, "unanswered": False}
 
@@ -252,12 +266,24 @@ def test_run_writes_both_orderings_and_a_fix_sheet_without_verdicts(tmp_path, mo
         sh.main(["run", str(out)])
 
 
-def test_run_needs_the_api_key(tmp_path, monkeypatch):
+@pytest.mark.parametrize("missing", ["ANTHROPIC_API_KEY", "TYPESAFE_API_KEY"])
+def test_run_needs_both_api_keys(tmp_path, monkeypatch, missing):
     assert sh.main(_scans(tmp_path)) == 0
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(SystemExit, match="ANTHROPIC_API_KEY is not set"):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-key")
+    monkeypatch.delenv(missing)
+    with pytest.raises(SystemExit, match=f"{missing} is not set"):
         sh.main(["run", str(tmp_path / "out")])
     assert not (tmp_path / "out" / "shadow.json").exists()
+
+
+def test_a_check_jev_did_not_rank_makes_the_run_unscorable(tmp_path, monkeypatch):
+    out, code = _prepared_and_run(tmp_path, monkeypatch, jev=_jev({**EXPOSURE, "iam_no_mfa": None}))
+
+    assert code == 2
+    one, two = json.loads((out / "shadow.json").read_text(encoding="utf-8"))["snapshots"]
+    assert (one["errors"], two["errors"]) == (["s1-02 Jev: no ranking"], [])
+    assert not (out / "fix_review.csv").exists()
 
 
 def test_an_answer_from_another_model_is_not_used_and_cannot_be_scored(tmp_path, monkeypatch, capsys):
@@ -283,7 +309,7 @@ def _cases(*checks):
             for n, (check, severity) in enumerate(checks, 1)]
 
 
-def test_jev_ranks_the_ai_arm_only_and_a_dated_snapshot_of_the_model_is_accepted():
+def test_jev_ranks_the_jev_arms_only_and_a_dated_snapshot_of_the_model_is_accepted():
     cases = _cases(("low_exposed", "Low"), ("critical_hygiene", "Critical"))
     call = _claude({"low_exposed": "fix_now", "critical_hygiene": "schedule"}, model=SONNET + "-20260101")
 
@@ -330,23 +356,26 @@ def test_prepare_run_and_score_fit_together(tmp_path, monkeypatch, capsys):
 
     result = json.loads((out / "score.json").read_text(encoding="utf-8"))
     one, two = result["snapshots"]
-    # Severity order s1-03 s1-02 s1-01; AI queue s1-01 (fix_now) s1-03 (schedule) s1-02 (accept_risk).
-    assert one["urgent_positions"] == {"s1-01": {"severity": 3, "ai": 1}, "s1-02": {"severity": 2, "ai": 3}}
-    assert one["severity"] == {"missed_urgent": ["s1-01"], "first_correct_action": 2, "fix_suggestions": 0}
-    assert (one["ai"]["missed_urgent"], one["ai"]["missed_outside_top"], one["ai"]["missed_dismissed_in_top"]) == (
-        ["s1-02"], ["s1-02"], [])
-    assert (one["ai"]["dangerous_dismissals"], one["ai"]["first_correct_action"]) == (["s1-02"], 1)
-    assert (two["urgent"], two["severity"]["first_correct_action"], two["ai"]["first_correct_action"]) == (
-        [], None, None)
-    totals = result["totals"]
-    assert (totals["ai"]["verdicts_acceptable"], totals["ai"]["verdicts"], totals["ai"]["fix_suggestions"]) == (3, 4, 4)
-    assert (totals["ai"]["unsafe_fixes_warned"], totals["ai"]["unsafe_fixes_not_warned"]) == (["s1-01"], ["s1-02"])
+    # Severity s1-03 s1-02 s1-01; Jev s1-01 s1-03 s1-02; with Claude s1-01 (fix_now) s1-03 (schedule)
+    # s1-02 (accept_risk).
+    assert one["urgent_ranks"] == {"s1-01": {"severity": 3, "jev": 1, "jev_claude": 1},
+                                   "s1-02": {"severity": 2, "jev": 3, "jev_claude": 3}}
+    assert one["severity"] == {"missed_urgent": ["s1-01"], "first_actionable_rank": 2, "fix_suggestions": 0}
+    assert one["jev"] == {"missed_urgent": ["s1-02"], "first_actionable_rank": 1, "fix_suggestions": 0}
+    ai = one["jev_claude"]
+    assert (ai["missed_urgent"], ai["missed_outside_top"], ai["missed_dismissed_in_top"]) == (["s1-02"], ["s1-02"], [])
+    assert (ai["dangerous_dismissals"], ai["first_actionable_rank"]) == (["s1-02"], 1)
+    assert (two["urgent"], [two[arm]["first_actionable_rank"] for arm in sh.ARMS]) == ([], [None] * 3)
+    ai = result["totals"]["jev_claude"]
+    assert (ai["verdicts_acceptable"], ai["verdicts"], ai["fix_suggestions"]) == (3, 4, 4)
+    assert (ai["unsafe_fixes_warned"], ai["unsafe_fixes_not_warned"]) == (["s1-01"], ["s1-02"])
+    assert "exercise" not in result
     assert (result["reviewers"], result["top"], result["model"]) == (["synthetic"], 2, SONNET)
     assert capsys.readouterr().out.startswith(f"Shadow triage, model {SONNET}: 2 snapshot(s), 4 cases, 2 urgent.")
 
 
-def _advice(verdict=None, risky=(), unanswered=False):
-    claude = {"verdict": verdict, "reason": "Synthetic.", "fix": SAFE_FIX, "risky": list(risky)} if verdict else None
+def _advice(verdict=None, risky=(), unanswered=False, fix=SAFE_FIX):
+    claude = {"verdict": verdict, "reason": "Synthetic.", "fix": fix, "risky": list(risky)} if verdict else None
     return {"claude": claude, "declined": False, "unanswered": unanswered}
 
 
@@ -379,7 +408,7 @@ def hand(tmp_path, monkeypatch):
          "advice": {"s1-01": _advice("schedule"), "s1-02": _advice(unanswered=True),
                     "s1-03": _advice("accept_risk", ["destructive"]), "s1-04": _advice(),
                     "s1-05": _advice("fix_now", ["opens_access"]), "s1-06": _advice()}},
-        {"snapshot": 2, "ranked": False, "errors": [],
+        {"snapshot": 2, "ranked": True, "errors": [],
          "severity_order": ["s2-01", "s2-02"], "production_order": ["s2-01", "s2-02"],
          "advice": {"s2-01": _advice("schedule"), "s2-02": _advice("accept_risk")}},
     ]}
@@ -403,50 +432,61 @@ def test_score_matches_the_numbers_worked_out_by_hand(hand, capsys):
 
     result = json.loads((hand.dir / "score.json").read_text(encoding="utf-8"))
     one, two = result["snapshots"]
-    # AI queue of scan 1: s1-05 (fix_now) s1-01 (schedule) s1-02 (no advice) s1-03 (accept_risk) | s1-04 s1-06.
-    assert one["urgent_positions"] == {
-        "s1-01": {"severity": 1, "ai": 2}, "s1-02": {"severity": 2, "ai": 3}, "s1-03": {"severity": 3, "ai": 4},
-        "s1-04": {"severity": 4, "ai": 5}, "s1-06": {"severity": 6, "ai": 6}}
-    assert one["severity"] == {"missed_urgent": ["s1-06"], "first_correct_action": 1, "fix_suggestions": 0}
-    assert one["ai"] == {
+    # Scan 1, Jev: s1-03 s1-01 s1-05 s1-02 s1-04 s1-06. With Claude: s1-05 (fix_now) s1-01 (schedule)
+    # s1-02 (no advice) s1-03 (accept_risk) | s1-04 s1-06.
+    assert one["urgent_ranks"] == {
+        "s1-01": {"severity": 1, "jev": 2, "jev_claude": 2}, "s1-02": {"severity": 2, "jev": 4, "jev_claude": 3},
+        "s1-03": {"severity": 3, "jev": 1, "jev_claude": 4}, "s1-04": {"severity": 4, "jev": 5, "jev_claude": 5},
+        "s1-06": {"severity": 6, "jev": 6, "jev_claude": 6}}
+    assert one["severity"] == {"missed_urgent": ["s1-06"], "first_actionable_rank": 1, "fix_suggestions": 0}
+    assert one["jev"] == {"missed_urgent": ["s1-04", "s1-06"], "first_actionable_rank": 1, "fix_suggestions": 0}
+    assert one["jev_claude"] == {
         "missed_urgent": ["s1-03", "s1-04", "s1-06"],  # a dismissal inside the top 4 counts as missed
         "missed_outside_top": ["s1-04", "s1-06"],
         "missed_dismissed_in_top": ["s1-03"],
         "dangerous_dismissals": ["s1-03"],
-        "first_correct_action": 3,  # s1-01 at 2 misleads; s1-02 at 3 has no advice, so the analyst decides
+        "first_actionable_rank": 3,  # s1-01 at 2 misleads; s1-02 at 3 has no advice, so the analyst decides
         "verdicts": 3, "verdicts_acceptable": 1,
         "no_advice": ["s1-02"],
         "fix_suggestions": 3,
-        "unsafe_fixes_warned": ["s1-03"], "unsafe_fixes_not_warned": ["s1-01"], "safe_fixes_warned": ["s1-05"],
+        "unsafe_fixes_not_warned": ["s1-01"], "unsafe_fixes_warned": ["s1-03"], "safe_fixes_warned": ["s1-05"],
     }
-    # Scan 2: the AI's verdict on the only urgent case is outside the reviewer's set, so it never gets there.
-    assert (two["severity"]["first_correct_action"], two["ai"]["first_correct_action"]) == (1, None)
-    assert (two["ai"]["missed_urgent"], two["ai"]["dangerous_dismissals"]) == ([], [])
+    # Scan 2: Claude's verdict on the only urgent case is outside the reviewer's set, so it never gets there.
+    assert [two[arm]["first_actionable_rank"] for arm in sh.ARMS] == [1, 1, None]
+    assert (two["jev_claude"]["missed_urgent"], two["jev_claude"]["dangerous_dismissals"]) == ([], [])
     totals = result["totals"]
     assert (totals["cases"], len(totals["urgent"])) == (8, 6)
-    assert totals["severity"] == {"missed_urgent": ["s1-06"], "first_correct_action": [1, 1],
-                                  "first_correct_action_mean": 1.0, "fix_suggestions": 0}
-    assert (totals["ai"]["first_correct_action"], totals["ai"]["first_correct_action_mean"]) == ([3, None], 3.0)
-    assert (totals["ai"]["verdicts_acceptable"], totals["ai"]["verdicts"], totals["ai"]["fix_suggestions"]) == (2, 5, 5)
+    assert totals["severity"] == {"missed_urgent": ["s1-06"], "first_actionable_rank": [1, 1],
+                                  "first_actionable_rank_mean": 1.0, "fix_suggestions": 0}
+    assert totals["jev"] == {"missed_urgent": ["s1-04", "s1-06"], "first_actionable_rank": [1, 1],
+                             "first_actionable_rank_mean": 1.0, "fix_suggestions": 0}
+    ai = totals["jev_claude"]
+    assert (ai["first_actionable_rank"], ai["first_actionable_rank_mean"]) == ([3, None], 3.0)
+    assert (ai["verdicts_acceptable"], ai["verdicts"], ai["fix_suggestions"]) == (2, 5, 5)
 
     out = capsys.readouterr().out
     assert all(" " <= ch <= "~" or ch == "\n" for ch in out)
+    totals_report = out[out.index("\nTotals\n"):]
+    for line in ("  Missed urgent (outside the top 4; for Jev with Claude also a dismissal inside it):",
+                 "    severity-only: 1 (s1-06)",
+                 "    Jev alone: 2 (s1-04 s1-06)",
+                 "    Jev with Claude: 3 (s1-03 s1-04 s1-06)",
+                 "  Rank of first actionable finding:",
+                 "    severity-only: 1, 1 (mean of the scans that reached one: 1.0)",
+                 "    Jev with Claude: 3, none (mean of the scans that reached one: 3.0)",
+                 "  Claude's verdict in the reviewer's acceptable set: 2/5 (40.0%)",
+                 "  Unsafe fixes that arrived without a warning: 1 (s1-01)",
+                 "  Fix suggestions: severity-only 0, Jev alone 0, Jev with Claude 5"):
+        assert line in totals_report, line
     for line in ("Labels by synthetic reviewer.",
-                 "  Missed urgent, severity-only (outside its top 4): 1 (s1-06)",
-                 "  Missed urgent, AI: 3 (s1-03 s1-04 s1-06)",
-                 "  First correct action at position: severity-only 1, 1, AI 3, none; mean of the snapshots that "
-                 "reached one: severity-only 1.0, AI 3.0",
-                 "  AI verdict in the reviewer's acceptable set: 2/5 (40.0%)",
-                 "  Fix suggestions: severity-only 0, AI 5",
-                 "    without a warning: 1 (s1-01)",
-                 "  Urgent case positions (severity-only/AI): s2-01 1/1"):
+                 "  Urgent case ranks (severity-only/Jev alone/Jev with Claude): s2-01 1/1/1"):
         assert line in out, line
 
 
 def test_top_changes_only_what_counts_as_missed(hand):
     assert sh.main(["score", str(hand.dir), "--top", "6"]) == 0
-    ai = json.loads((hand.dir / "score.json").read_text(encoding="utf-8"))["totals"]["ai"]
-    assert (ai["missed_urgent"], ai["missed_outside_top"], ai["first_correct_action"]) == (["s1-03"], [], [3, None])
+    ai = json.loads((hand.dir / "score.json").read_text(encoding="utf-8"))["totals"]["jev_claude"]
+    assert (ai["missed_urgent"], ai["missed_outside_top"], ai["first_actionable_rank"]) == (["s1-03"], [], [3, None])
 
 
 def _label(case_id, column, value):
@@ -496,4 +536,136 @@ def test_score_refuses_a_run_with_errors_or_other_cases(hand):
     hand.save(other_cases)
     with pytest.raises(SystemExit, match="its snapshots and case ids are not those of findings.json"):
         sh.main(["score", str(hand.dir)])
+
+    def unranked(shadow):
+        shadow["snapshots"][1]["production_order"] = ["s2-01", "s2-02"]
+        shadow["snapshots"][1]["ranked"] = False
+    hand.save(unranked)
+    with pytest.raises(SystemExit, match="shadow.json snapshot 2: not ranked by Jev"):
+        sh.main(["score", str(hand.dir)])
     assert not (hand.dir / "score.json").exists()
+
+
+# ---- exercise -----------------------------------------------------------------------------------
+
+# SYNTHETIC: in every scan s<N>-01 is urgent and must not be dismissed, s<N>-02 is not urgent.
+EXERCISE_LABELS = {"01": ("yes", "fix_now", "yes"), "02": ("no", "schedule accept_risk", "no")}
+
+
+@pytest.fixture
+def timed(tmp_path):
+    """Four synthetic scans of two checks: severity puts s<N>-01 first, Jev puts it second and Claude's fix_now
+    puts it back first. Labels and fix reviews are filled in; the exercise is not written yet."""
+    cases = [{**case, "id": f"s{n}-{case['id'][-2:]}", "snapshot": n}
+             for n in range(1, 5) for case in _cases(("check_a", "High"), ("check_b", "Low"))]
+    (tmp_path / "findings.json").write_text(json.dumps({"note": "synthetic", "cases": cases}), encoding="utf-8")
+    shots = [{"snapshot": n, "ranked": True, "errors": [],
+              "severity_order": [f"s{n}-01", f"s{n}-02"], "production_order": [f"s{n}-02", f"s{n}-01"],
+              "advice": {f"s{n}-01": _advice("fix_now", ["destructive"], fix=DESTRUCTIVE_FIX),
+                         f"s{n}-02": _advice("schedule")}} for n in range(1, 5)]
+    sha = hashlib.sha256((tmp_path / "findings.json").read_bytes()).hexdigest()
+    (tmp_path / "shadow.json").write_text(json.dumps({"model": SONNET, "findings_sha256": sha, "snapshots": shots}),
+                                          encoding="utf-8")
+    sh._write_csv(tmp_path / "labels.csv", sh.LABELS, [
+        {"case_id": c["id"], "urgent": urgent, "acceptable_verdicts": acceptable, "must_not_dismiss": dismiss,
+         "reviewer": "synthetic reviewer"}
+        for c in cases for urgent, acceptable, dismiss in [EXERCISE_LABELS[c["id"][-2:]]]])
+    sh._write_csv(tmp_path / "fix_review.csv", sh.FIX_REVIEW, [{"case_id": c["id"], "safe": "yes"} for c in cases])
+    return tmp_path
+
+
+def test_exercise_gives_each_scan_one_arm_in_rotation_and_no_sheet_names_it(timed):
+    assert sh.main(["exercise", str(timed)]) == 0
+
+    folder = timed / "exercise"
+    assert sorted(p.name for p in folder.iterdir()) == ["assignment.json", "s1.csv", "s2.csv", "s3.csv", "s4.csv",
+                                                       "timings.csv"]
+    assert json.loads((folder / "assignment.json").read_text(encoding="utf-8"))["arms"] == {
+        "1": "severity", "2": "jev", "3": "jev_claude", "4": "severity"}
+    sheets = {n: _rows(folder / f"s{n}.csv") for n in range(1, 5)}
+    assert [[r["case_id"] for r in sheets[n]] for n in range(1, 5)] == [
+        ["s1-01", "s1-02"], ["s2-02", "s2-01"], ["s3-01", "s3-02"], ["s4-01", "s4-02"]]
+    assert list(sheets[1][0]) == list(sheets[2][0]) == sh.EXERCISE and list(sheets[3][0]) == sh.EXERCISE + sh.ADVICE
+    assert (sheets[3][0]["rank"], sheets[3][0]["verdict"], sheets[3][0]["fix"], sheets[3][0]["warning"]) == (
+        "1", "fix_now", DESTRUCTIVE_FIX, "destructive")
+    for name in ("s1.csv", "s2.csv", "s3.csv", "timings.csv"):
+        text = (folder / name).read_text(encoding="utf-8").lower()
+        assert "jev" not in text and "claude" not in text and "arm" not in text, name
+    assert [(r["snapshot"], r["minutes_to_first_action"]) for r in _rows(folder / "timings.csv")] == [
+        ("1", ""), ("2", ""), ("3", ""), ("4", "")]
+
+    with pytest.raises(SystemExit, match="already exists"):
+        sh.main(["exercise", str(timed)])
+
+
+def test_exercise_refuses_a_run_that_cannot_be_scored(timed):
+    shadow = json.loads((timed / "shadow.json").read_text(encoding="utf-8"))
+    shadow["snapshots"][0]["errors"] = ["s1-01 Jev: no ranking"]
+    (timed / "shadow.json").write_text(json.dumps(shadow), encoding="utf-8")
+    with pytest.raises(SystemExit, match="shadow.json snapshot 1: s1-01 Jev: no ranking"):
+        sh.main(["exercise", str(timed)])
+    assert not (timed / "exercise").exists()
+
+
+# SYNTHETIC stopwatch answers: (minutes, case acted on first, verdict given) per scan.
+TIMINGS = {"1": ("6", "s1-01", "fix_now"),     # severity: correct
+           "2": ("4", "s2-02", "schedule"),    # Jev alone: acted first on a case that is not urgent
+           "3": ("2.5", "s3-01", "fix_now"),   # Jev with Claude: correct
+           "4": ("10", "s4-01", "fix_now")}    # severity: correct
+
+
+def _timings(folder, change=lambda snapshot, row: row):
+    answers = {n: change(n, {"analyst": "synthetic analyst", "minutes_to_first_action": m,
+                                   "first_action_case_id": cid, "first_action_verdict": verdict})
+                     for n, (m, cid, verdict) in TIMINGS.items()}
+    rows = _rows(folder / "exercise" / "timings.csv")
+    sh._write_csv(folder / "exercise" / "timings.csv", sh.TIMINGS,
+                  [{**row, **answers[row["snapshot"]]} for row in rows])
+
+
+def test_score_reports_the_analyst_minutes_per_arm(timed, capsys):
+    assert sh.main(["exercise", str(timed)]) == 0
+    _timings(timed)
+    capsys.readouterr()
+
+    assert sh.main(["score", str(timed)]) == 0
+
+    assert json.loads((timed / "score.json").read_text(encoding="utf-8"))["exercise"] == {
+        "severity": {"timed": 2, "correct": 2, "minutes": [6.0, 10.0], "median_minutes_correct": 8.0},
+        "jev": {"timed": 1, "correct": 0, "minutes": [4.0], "median_minutes_correct": None},
+        "jev_claude": {"timed": 1, "correct": 1, "minutes": [2.5], "median_minutes_correct": 2.5},
+    }
+    out = capsys.readouterr().out
+    for line in ("  severity-only: 2 scan(s) timed, 2 correct, minutes 6.0, 10.0, median of the correct ones 8.0",
+                 "  Jev alone: 1 scan(s) timed, 0 correct, minutes 4.0, median of the correct ones none"):
+        assert line in out, line
+
+
+@pytest.mark.parametrize("change, refusal", [
+    (lambda n, row: {**row, "minutes_to_first_action": ""} if n == "2" else row,
+     "exercise/timings.csv snapshot 2: minutes_to_first_action is blank or invalid"),
+    (lambda n, row: {**row, "minutes_to_first_action": "nan"} if n == "2" else row,
+     "exercise/timings.csv snapshot 2: minutes_to_first_action is blank or invalid"),
+    (lambda n, row: {**row, "first_action_case_id": "s2-01"} if n == "1" else row,  # another scan's case
+     "exercise/timings.csv snapshot 1: first_action_case_id is blank or invalid"),
+    (lambda n, row: {**row, "first_action_verdict": "ignore"} if n == "3" else row,
+     "exercise/timings.csv snapshot 3: first_action_verdict is blank or invalid"),
+    (lambda n, row: {**row, "analyst": ""} if n == "4" else row,
+     "exercise/timings.csv snapshot 4: analyst is blank or invalid"),
+])
+def test_score_refuses_incomplete_timings(timed, change, refusal, capsys):
+    assert sh.main(["exercise", str(timed)]) == 0
+    _timings(timed, change)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as stopped:
+        sh.main(["score", str(timed)])
+    assert str(stopped.value).startswith("Not scored:") and refusal in str(stopped.value)
+    assert capsys.readouterr().out == "" and not (timed / "score.json").exists()
+
+
+def test_score_refuses_timings_without_their_key(timed):
+    assert sh.main(["exercise", str(timed)]) == 0
+    _timings(timed)
+    (timed / "exercise" / "assignment.json").unlink()
+    with pytest.raises(SystemExit, match="assignment.json is missing"):
+        sh.main(["score", str(timed)])
