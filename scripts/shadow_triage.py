@@ -14,9 +14,10 @@ Usage: shadow_triage.py prepare REPORTS_DIR [REPORTS_DIR ...] --out DIR [--deny-
            name, a domain); blank lines and lines starting with # are skipped. If anything shaped like
            an account ID, ARN, access key, email or IP address is left after redaction, nothing is
            written and the exit code is 1.
-  run      Ranks each scan of DIR/findings.json with Jev once and sends it through production's advise
-           (same system prompt, schema, record shape and batch size), with the named model and no
-           server-side fallback. Both Jev arms use that one ranking, so Claude is the only difference
+  run      Needs DIR/labels.csv complete first and records its hash, so the labels are frozen before any
+           model output exists. Ranks each scan of DIR/findings.json with Jev once and sends it through
+           production's advise (same system prompt, schema, record shape and batch size), with the named
+           model and no server-side fallback. Both Jev arms use that one ranking, so Claude is the only difference
            between them. Writes DIR/shadow.json and DIR/fix_review.csv, the sheet on which a reviewer
            marks each proposed fix safe or not.
   exercise Optional, for a claim about analyst time. Gives each scan one arm in rotation (scan 1
@@ -24,9 +25,10 @@ Usage: shadow_triage.py prepare REPORTS_DIR [REPORTS_DIR ...] --out DIR [--deny-
            and writes DIR/exercise/s<N>.csv in that arm's order, a timings.csv for the analyst and
            assignment.json, the key the analyst does not open. No sheet names its arm.
   score    Needs both sheets complete: a blank or invalid cell is refused, never given a default.
-           Prints missed urgent findings, the rank of the first actionable finding and unsafe fix
-           suggestions for each arm, and the analyst's minutes when exercise/timings.csv is filled in,
-           and writes DIR/score.json. There is no pass bar in here.
+           It refuses a labels.csv other than the one run froze. Prints missed urgent findings, the
+           rank of the first actionable finding and unsafe fix suggestions for each arm, and the
+           analyst's minutes when exercise/timings.csv is filled in, and writes DIR/score.json. There
+           is no pass bar in here.
 
 Shadow mode: nothing here changes what the weekly job sends or shows, and nothing in CI or the scan
 workflow runs this. The files hold real findings, redacted by pattern only: keep DIR out of git and read
@@ -283,13 +285,20 @@ def run(args) -> int:
     _need(args.dir, "findings.json")
     if (args.dir / "shadow.json").exists():
         sys.exit(f"{args.dir / 'shadow.json'} already exists; one folder holds one run")
+    sha, snapshots = load_findings(args.dir)
+    # The labels are fixed before any ranking, verdict or fix exists: run records their hash, score checks it.
+    _need(args.dir, "labels.csv")
+    _, problems = read_labels(args.dir, [c["id"] for cases in snapshots.values() for c in cases])
+    if problems:
+        sys.exit("Label every case before the run; nothing was sent:\n" + "\n".join(clean(f"  {p}") for p in problems))
+    labels_sha = hashlib.sha256((args.dir / "labels.csv").read_bytes()).hexdigest()
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         sys.exit("ANTHROPIC_API_KEY is not set")
     jev_key = os.environ.get("TYPESAFE_API_KEY")
     if not jev_key:
         sys.exit("TYPESAFE_API_KEY is not set: the Jev arms need Jev's ranking")
-    sha, snapshots = load_findings(args.dir)
+    print(f"Labels frozen: labels.csv sha256 {labels_sha}", file=sys.stderr)
 
     # No server-side fallback: the advice must be the named model's. Everything else is production.
     def call(records, **single):
@@ -302,7 +311,8 @@ def run(args) -> int:
         shots.append({"snapshot": number, **shot})
         print(f"snapshot {number}: {len(cases)} checks, {'; '.join(shot['errors']) or 'ok'}", file=sys.stderr)
     (args.dir / "shadow.json").write_text(
-        json.dumps({"model": args.model, "findings_sha256": sha, "snapshots": shots}, indent=1), encoding="utf-8")
+        json.dumps({"model": args.model, "findings_sha256": sha, "labels_sha256": labels_sha, "snapshots": shots},
+                   indent=1), encoding="utf-8")
     if any(shot["errors"] for shot in shots):
         print("Not every request could be used, so this run cannot be scored and fix_review.csv was not "
               "written. Delete shadow.json to run again.", file=sys.stderr)
@@ -543,6 +553,8 @@ def score(args) -> int:
     errors = any(shot["errors"] for shot in shadow["snapshots"])
     labels, label_problems = read_labels(args.dir, [c["id"] for cases in snapshots.values() for c in cases])
     problems += label_problems
+    if shadow.get("labels_sha256") != hashlib.sha256((args.dir / "labels.csv").read_bytes()).hexdigest():
+        problems.append("labels.csv is not the file the run froze (labels_sha256 differs)")
     safe = {}
     if not errors:  # run writes fix_review.csv only when every request could be used
         _need(args.dir, "fix_review.csv")
@@ -560,7 +572,7 @@ def score(args) -> int:
 
     shots = [score_snapshot(shot, labels, safe, args.top) for shot in shadow["snapshots"]]
     result = {
-        "model": shadow["model"], "top": args.top, "findings_sha256": sha,
+        "model": shadow["model"], "top": args.top, "findings_sha256": sha, "labels_sha256": shadow["labels_sha256"],
         "reviewers": sorted({label["reviewer"] for label in labels.values()}),
         "snapshots": shots,
         "totals": {"cases": sum(s["cases"] for s in shots), "urgent": [cid for s in shots for cid in s["urgent"]],
