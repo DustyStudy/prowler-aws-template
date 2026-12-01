@@ -4,7 +4,7 @@
 
 `scripts/shadow_triage.py` prepares the data, runs the three orderings and scores them. It runs in shadow mode: nothing here changes what the weekly job sends or shows, and nothing in CI or the scan workflow runs it.
 
-**Status: labels pending.** No findings have been labelled and there are no results. The labelling needs a second person, who has not seen the AI's output, and no such reviewer has been found yet. The unit tests (`tests/test_shadow_triage.py`) use synthetic findings, labels and timings only; they check the redaction, the refusals and the arithmetic, not the AI.
+**Status: labels pending.** No findings have been labelled and there are no results. The labelling needs a second person, who has not seen the AI's output, and no such reviewer has been found yet. A smaller [maintainer-scored pilot](#maintainer-scored-pilot) is being prepared in the meantime. The unit tests (`tests/test_shadow_triage.py`) use synthetic findings, labels and timings only; they check the redaction, the refusals and the arithmetic, not the AI.
 
 ## What it compares
 
@@ -71,7 +71,7 @@ The labels must be written before anyone sees the AI's output, by someone other 
 
    `score` refuses a blank or invalid cell, a `must_not_dismiss` or `urgent` case whose acceptable set holds a dismissal, and a sheet whose case IDs differ from `findings.json`. It never fills in a default.
 
-4. **Run.** After the labels are back:
+4. **Run.** After the labels are back. `run` refuses to start, and sends nothing, until every row of `labels.csv` is complete and valid. It then records the file's SHA-256 in `shadow.json` and prints it, and `score` refuses a `labels.csv` that differs from that file, so the labels are frozen before any ranking, verdict or fix exists. Publish the printed hash before you look at the results if you want others to be able to check that.
 
    ```bash
    export ANTHROPIC_API_KEY=... TYPESAFE_API_KEY=...
@@ -93,6 +93,20 @@ The labels must be written before anyone sees the AI's output, by someone other 
    It prints the report and writes `score.json`. It refuses, with every problem listed, if `shadow.json` came from another `findings.json`, has errors, or either sheet is incomplete, and, when the exercise was written, if `timings.csv` is incomplete. `--top K` changes only what counts as missed.
 
 Publish the numbers with the scans, the number of cases and urgent cases, the model, and the reviewer's role (not their name, if they prefer). Call a rank a rank, not time saved. Do not publish `findings.json`.
+
+## Maintainer-scored pilot
+
+**Status: not run.** No findings have been prepared or labelled for it, and there are no results.
+
+A first, small pass over one fresh sandbox scan, run while no independent reviewer is available. It follows the protocol above with one deviation: the maintainer, who also wrote the system prompt, labels the findings and reviews the fixes. That makes it weaker evidence than the full eval in two ways. The labeller may share the prompt's blind spots, and nobody checks the labels. It is reported as a maintainer-scored pilot, never as an independent evaluation.
+
+What still holds:
+
+- Every record is redacted and read on the maintainer's machine before anything is sent to Jev or Claude.
+- The labels are written blind, before any model output exists, and frozen by `run`'s hash check.
+- All three arms are run on the same sample. An arm that could not be scored (a missing key, a provider error) is reported by name, and the comparison it belongs to is not reported.
+- Only aggregate numbers are published: sample size, urgent findings missed per arm, rank of first actionable finding per arm, and unsafe fixes with and without a warning. No finding text, case list or account detail is published.
+- No claim about time unless someone actually does the timed exercise.
 
 ## Timed exercise (optional)
 

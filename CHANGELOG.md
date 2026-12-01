@@ -41,7 +41,8 @@ credentials.
   Claude's verdicts, on real findings redacted and labelled by a second
   person: missed urgent findings, rank of first actionable finding and unsafe
   fixes that arrived without a warning, with an optional timed analyst
-  exercise. Run by hand; labels pending.
+  exercise. The labels are frozen by hash before any model output exists.
+  Run by hand; labels pending.
 - Optional `config/prowler-config.yaml`: when the file exists, the scan
   passes it to Prowler as `--config-file`.
 - `scripts/eval_triage.py --short-reply`: a probe, run by hand, of the
