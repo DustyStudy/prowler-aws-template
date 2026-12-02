@@ -14,11 +14,11 @@ Status: PASS, FAIL, OPEN (needs a run that can't happen locally), BLOCKED (needs
 |---|---|---|---|
 | 1 | All three Terraform stacks pass `fmt -check` and `validate` | PASS (baseline) | Local Terraform 1.16.6, 2026-12-01, on `2c816c3` (AWS provider 6.74.0) |
 | 2 | `terraform test` passes for the scanner stack | PASS (baseline) | 9 passed, 0 failed. Plan-only, dummy credentials: **mocked AWS** |
-| 3 | pytest passes in a fresh venv from the hash-pinned lock | PASS (baseline) | 488 passed, fresh venv, `pip install --require-hashes -r requirements/dev.txt`. Jev, Claude and SES are stubbed: **mocked** |
+| 3 | pytest passes in a fresh venv from the hash-pinned lock | PASS | 509 passed on `2372d69` (baseline 488 on `2c816c3`), fresh venv, `pip install --require-hashes -r requirements/dev.txt`. Jev, Claude and SES are stubbed: **mocked** |
 | 4 | No hardcoded `arn:aws:` in Terraform or workflows | PASS (baseline) | grep over `terraform/` and `.github/`: none outside tests |
 | 5 | No open Dependabot, code-scanning or secret-scanning alerts | PASS (baseline) | GitHub API 2026-12-01: 0 / 0 / 0 |
-| 6 | Independent security review of `v1.1.0..HEAD`: no unresolved high/critical | IN PROGRESS | Opus reviewer (security) + Sonnet reviewer (correctness). Codex (gpt-6.2-astra) attempted 2026-12-01 but hit its plan's usage limit before any output; unavailable until 2026-12-05 |
-| 7 | CI and Security Scan pass on the release PR head | OPEN | |
+| 6 | Independent security review of `v1.1.0..HEAD`: no unresolved high/critical | PASS | 0 critical/high. Findings B1-B9 below. Fix commit `fd2b0c6` reviewed by a separate Opus reviewer: found B10, fixed in `2372d69`. Opus reviewer (security) + Sonnet reviewer (correctness). Codex (gpt-6.2-astra) attempted 2026-12-01 but hit its plan's usage limit before any output; unavailable until 2026-12-05 |
+| 7 | CI and Security Scan pass on the release PR head | PASS on `fd2b0c6`; re-check `2372d69` | 12/12 on PR #48 at `fd2b0c6` (Terraform x3, pytest, CodeQL x3, Checkov, Trivy x2, Gitleaks, zizmor) |
 | 8 | Live scan with triage passes on the release candidate | OPEN | Private copy run 46338272321 (2026-11-30, `a3a2648`) passed with triage, Jev, Claude and email, but predates harden-runner 2.23.0 and AWS provider 6.74.0 |
 | 9 | README and CHANGELOG match the code | OPEN | |
 | 10 | Release cut: CHANGELOG `[1.2.0]` dated, tag, GitHub release | BLOCKED (owner approval) | Merge to `main` and publishing need the owner |
@@ -52,4 +52,4 @@ None created by this session.
 
 ## Resume point
 
-Baseline done on `2c816c3`. Next: integrate review findings, fix, rerun checks.
+Fixes on `2372d69` (PR #48, draft). Synced into the private copy as prowler-aws PR #50 (plus harden-runner v2.23.0). Next: merge #50 (owner approved the sync and live scan on 2026-12-01), dispatch a manual scan of the private `main`, record it in #8.
