@@ -1100,3 +1100,83 @@ def test_risky_stays_fast_on_a_long_fix():
     tf.risky("aws iam list-roles " + "--cidr 0.0.0.0/0 " * 20_000 + "x")
     tf.risky("aws " + "--a b " * 20_000 + "iam list-roles 0.0.0.0/0")
     assert time.monotonic() - start < 5  # the per-hit rescan this replaced took minutes
+
+
+# Release review regressions (v1.2.0).
+
+
+def test_a_bad_report_file_skips_that_account_and_keeps_its_previous_list(tmp_path, capsys):
+    _write(tmp_path, ACCT_A, [_finding(ACCT_A, "s3_public", "a")])
+    (tmp_path / f"prowler-{ACCT_B}").mkdir()
+    (tmp_path / f"prowler-{ACCT_B}" / f"prowler-{ACCT_B}.ocsf.json").write_text('[{"status_code": "FA', encoding="utf-8")
+
+    seen, groups = tf.find_new(tmp_path, {ACCT_B: ["kept"]})
+
+    assert seen[ACCT_B] == ["kept"]
+    assert [g["check"] for g in groups] == ["s3_public"]
+    assert f"prowler-{ACCT_B}.ocsf.json" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("body", ['{"not": "a list"}', "null", ""])
+def test_a_report_of_the_wrong_shape_does_not_stop_triage(tmp_path, body):
+    (tmp_path / f"prowler-{ACCT_A}").mkdir()
+    (tmp_path / f"prowler-{ACCT_A}" / f"prowler-{ACCT_A}.ocsf.json").write_text(body, encoding="utf-8")
+
+    seen, groups = tf.find_new(tmp_path, {ACCT_A: ["kept"]})
+
+    assert (seen, groups) == ({ACCT_A: ["kept"]}, [])
+
+
+@pytest.mark.parametrize("previous", ['["x"]', '{"111111111111": 5}', '{"111111111111": [1]}', "not json", "{}", "null"])
+def test_a_bad_or_empty_previous_list_counts_as_no_baseline(tmp_path, monkeypatch, previous):
+    reports, out, prev = tmp_path / "reports", tmp_path / "out", tmp_path / "prev.json"
+    _write(reports, ACCT_A, [_finding(ACCT_A, "s3_public", "a")])
+    prev.write_text(previous, encoding="utf-8")
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["triage_findings.py", str(reports), str(prev), str(out)])
+
+    tf.main()
+
+    triage = json.loads((out / "triage.json").read_text(encoding="utf-8"))
+    assert triage["baseline"] is False
+    assert [g["check"] for g in triage["groups"]] == ["s3_public"]
+
+
+@pytest.mark.parametrize("score", ["NaN", "Infinity", "-1", "3"])
+def test_jev_scores_outside_the_scale_are_rejected(monkeypatch, score):
+    body = ('{"answers": {"exposure": {"score": %s}, "paid": {"noul": 0.5}}}' % score).encode()
+    monkeypatch.setattr(tf.urllib.request, "urlopen", lambda request, timeout: __import__("io").BytesIO(body))
+    with pytest.raises(ValueError):
+        tf.ask_jev({}, "key")
+
+
+@pytest.mark.parametrize("odd", [
+    {"status_code": "FAIL"},  # no account
+    {"status_code": "FAIL", "cloud": {"account": {"uid": ACCT_A}}},  # no finding_info or metadata
+    {"status_code": "FAIL", "cloud": {"account": {"uid": ACCT_A}}, "finding_info": None, "metadata": {"event_code": "x"}},
+    "not a finding",
+])
+def test_an_odd_finding_is_left_out_and_counted_and_the_rest_of_the_account_is_compared(tmp_path, odd):
+    _write(tmp_path, ACCT_A, [_finding(ACCT_A, "s3_public", "a"), odd, _finding(ACCT_A, "iam_admin", "b")])
+    skipped = []
+
+    seen, groups = tf.find_new(tmp_path, {ACCT_A: ["old"]}, skipped=skipped)
+
+    assert sorted(g["check"] for g in groups) == ["iam_admin", "s3_public"]
+    assert len(seen[ACCT_A]) == 2
+    assert skipped == [f"prowler-{ACCT_A}.ocsf.json"]
+
+
+def test_skipped_files_and_findings_are_counted_in_the_triage_file(tmp_path, monkeypatch):
+    reports, out = tmp_path / "reports", tmp_path / "out"
+    _write(reports, ACCT_A, [_finding(ACCT_A, "s3_public", "a"), {"status_code": "FAIL"}])
+    (reports / f"prowler-{ACCT_B}").mkdir()
+    (reports / f"prowler-{ACCT_B}" / f"prowler-{ACCT_B}.ocsf.json").write_text("[", encoding="utf-8")
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["triage_findings.py", str(reports), str(tmp_path / "none.json"), str(out)])
+
+    tf.main()
+
+    assert json.loads((out / "triage.json").read_text(encoding="utf-8"))["skipped"] == 2

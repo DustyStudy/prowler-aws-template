@@ -278,7 +278,14 @@ scan_workflow_path    = ".github/workflows/prowler-scan.yml" # after step 3's su
   but no AWS credentials. Its allowlist is different: GitHub, Azure artifact storage, PyPI,
   `api.typesafe.ai` and `api.anthropic.com`, and no `*.amazonaws.com`. It reads the scan's
   findings, so with a secret set, masked finding text leaves your AWS boundary
-  (see [Email reports](#email-reports-optional)).
+  (see [Email reports](#email-reports-optional)). GitHub and Azure artifact storage are
+  multi-tenant here too, so a compromised package could still send the keys out that way;
+  every package the job installs is hash-pinned.
+- The `triage` job takes its baseline (the previous `seen-findings` list) only from a
+  scheduled or manual run whose commit is on the default branch, so a fork pull request or
+  a tag named like the branch cannot supply it. A malformed list, a truncated report from
+  a failed scan, or a finding of an unknown shape is skipped with a warning instead of
+  failing the job, and the email says how many reports or findings were left out.
 - The reports bucket is versioned, so a report overwritten by a workflow on `main` stays
   recoverable (`aws s3api list-object-versions`) until its old version expires. Nothing
   alerts on an overwrite, and a plain download returns the newest version.
@@ -327,9 +334,11 @@ restrict regions or protect IAM roles (for example
 - `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
   weekly. Accepted Checkov findings are skipped inline with the reason.
 
-Latest results (v1.1.0, 2026-11-24): `terraform test` 9/9 and pytest 9/9
-pass with dummy AWS credentials and a mocked SES send, and all stacks validate.
-A live four-account scan with the KMS key and access logging on passed end to
-end, including the report email, and a later run passed on Prowler 5.45.0 with
-`scan_workflow_path` set ([docs/PROOF.md](docs/PROOF.md)).
+Latest results (v1.2.0 release candidate, 2026-12-02): pytest 509 passed, `terraform test`
+9/9 and all three stacks validate, with Jev, Claude and SES stubbed and dummy AWS credentials.
+CI and the security scans (Checkov, Trivy, Gitleaks, zizmor, CodeQL) pass on the release PR.
+A live four-account scan with the same triage code passed end to end: the baseline came from
+the previous run on `main`, the new findings were ranked by Jev and advised by Claude, and the
+email was sent. The paths for unreadable reports and malformed baselines are covered by unit
+tests only. GovCloud is untested.
 Details: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

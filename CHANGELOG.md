@@ -9,6 +9,8 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
 Existing copies with `REPORT_EMAIL` set get a new `triage` job after
 updating, and a `seen-findings` artifact kept for 30 days (hashed finding
 IDs, listed per account ID). The job needs no API key and holds no AWS
@@ -65,6 +67,16 @@ credentials.
 - When the `triage` job leaves no result, the email says that the "New since
   the last scan" section is missing and its subject ends with
   `(triage missing)`, instead of leaving the section out without a word.
+- A truncated or malformed report from a failed or timed-out scan no longer
+  fails the whole `triage` job: that file is skipped with a warning and its
+  accounts keep their earlier seen-findings list. A failed finding of an
+  unknown shape is left out on its own. The email says how many files or
+  findings were left out.
+- A malformed or empty previous seen-findings list counts as no baseline
+  instead of failing triage on every run until the artifact expires, and the
+  email then says there was no earlier scan to compare with.
+- A Jev score outside its scale (including `NaN` or `Infinity`) is treated as
+  a failed ranking for that check instead of removing the whole section.
 
 ### Security
 
@@ -76,6 +88,11 @@ credentials.
 - The `triage` job is the only job that holds the two API keys and the only
   one allowed to reach those two hosts. It holds no AWS credentials, and its
   Anthropic SDK is installed from the hash-pinned `requirements/triage.txt`.
+- The `triage` job takes its baseline only from a scheduled or manual run
+  whose commit is on the default branch. Before, any completed run labelled
+  with the default branch's name counted, including a fork pull request from
+  a branch called `main` that edited the workflow, which could hide findings
+  from the "new" list.
 
 ## [1.1.0] - 2026-11-24
 
@@ -169,6 +186,7 @@ were published under Apache 2.0.
 - The state bucket denies non-HTTPS access.
 - The report email finds reports when a single artifact is downloaded.
 
-[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/DustyStudy/prowler-aws-template/releases/tag/v1.0.0

@@ -214,8 +214,9 @@ jobs:
   # Finds the findings that are new since the last scan, ranks them with Jev
   # (TypeSafe), and asks Claude for a verdict and fix for the top 10. This job
   # holds no AWS credentials: it is the only one allowed to reach api.typesafe.ai
-  # and api.anthropic.com, and it sends one record per check with account IDs
-  # and resource names removed (Claude never gets the account list). Without the
+  # and api.anthropic.com, and it sends one record per check with 12-digit IDs and
+  # that finding's resource name and ARN masked; other identifiers in the status
+  # text are sent as they are (Claude never gets the account list). Without the
   # TYPESAFE_API_KEY secret the new findings are listed by Prowler severity;
   # without ANTHROPIC_API_KEY they carry no advice.
   triage:
@@ -261,14 +262,21 @@ jobs:
           pattern: prowler-*
           path: reports
 
-      # The newest earlier run on the default branch that kept a list is the baseline.
-      # With none, every finding counts as new.
+      # The newest earlier scheduled or manual run that kept a list is the baseline.
+      # With none, every finding counts as new. A run's branch name is only a label
+      # (a fork PR from its own "main", or a tag named main, also shows "main"), so a
+      # run only counts if the commit it ran is on the default branch.
       - name: Fetch the previous seen-findings list
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          for id in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow prowler-scan.yml --branch "$DEFAULT_BRANCH" --status completed --limit 10 --json databaseId --jq '.[].databaseId'); do
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow prowler-scan.yml --branch "$DEFAULT_BRANCH" --status completed --limit 10 \
+            --json databaseId,event,headSha \
+            --jq '.[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.databaseId) \(.headSha)"' |
+          while read -r id sha; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$DEFAULT_BRANCH" --jq .status 2>/dev/null) || continue
+            [[ "$status" == "ahead" || "$status" == "identical" ]] || { echo "Skipped run $id: $sha is not on $DEFAULT_BRANCH"; continue; }
             if gh run download "$id" --repo "$GITHUB_REPOSITORY" --name seen-findings --dir previous 2>/dev/null; then
               echo "Baseline: run $id"; break
             fi

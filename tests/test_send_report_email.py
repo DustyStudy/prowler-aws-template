@@ -347,3 +347,16 @@ def test_truncated_report_is_called_out_and_others_still_sent(tmp_path, run_scri
     assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 2 accounts"
     assert "Scan failed: no report" in _html_body(msg)
 
+
+
+@pytest.mark.parametrize("groups", [[], [{"check": "a", "severity": "High", "count": 1, "accounts": ["111111111111"], "exposure": None, "paid": None}]])
+def test_skipped_reports_or_findings_are_mentioned(tmp_path, run_script, monkeypatch, groups):
+    reports = tmp_path / "reports"
+    _write_account(reports, "111111111111", [_finding("FAIL", "High")])
+    triage = tmp_path / "triage.json"
+    triage.write_text(json.dumps({"baseline": True, "ranked": False, "groups": groups, "skipped": 3}), encoding="utf-8")
+    monkeypatch.setenv("TRIAGE_FILE", str(triage))
+
+    body = _html_body(run_script(["111111111111"]))
+
+    assert "3 unreadable report files or findings were left out; see the run log." in body

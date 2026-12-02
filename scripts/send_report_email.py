@@ -63,8 +63,10 @@ def triage_section(path: Path, names: dict) -> str:
     triage = json.loads(path.read_text(encoding="utf-8"))
     groups = triage["groups"]
     title = "<h3 style='margin-top:24px'>New since the last scan</h3>"
+    skipped = triage.get("skipped") or 0  # files written before this field existed have none
+    unread = f" {int(skipped)} unreadable report files or findings were left out; see the run log." if skipped else ""
     if not groups:
-        return title + "<p>No new findings.</p>"
+        return title + f"<p>No new findings.{unread}</p>"
 
     items = []
     for g in groups[:MAX_NEW_CHECKS]:
@@ -109,6 +111,7 @@ def triage_section(path: Path, names: dict) -> str:
         intro += " Verdicts and fixes are from Claude, given masked findings; check a fix before running it."
     if not triage["baseline"]:
         intro += " There was no earlier scan to compare with, so every finding counts as new."
+    intro += unread
     return (
         f"{title}<p>{intro}</p><ol style='margin:0'>{''.join(items)}</ol>"
         + (f"<p style='color:#999'>and {more} more checks.</p>" if more else "")
