@@ -9,6 +9,8 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
 Existing copies with `REPORT_EMAIL` set get a new `triage` job after
 updating, and a `seen-findings` artifact kept for 30 days (hashed finding
 IDs, listed per account ID). The job needs no API key and holds no AWS
@@ -184,6 +186,7 @@ were published under Apache 2.0.
 - The state bucket denies non-HTTPS access.
 - The report email finds reports when a single artifact is downloaded.
 
-[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/DustyStudy/prowler-aws-template/releases/tag/v1.0.0
