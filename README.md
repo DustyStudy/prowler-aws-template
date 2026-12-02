@@ -334,9 +334,11 @@ restrict regions or protect IAM roles (for example
 - `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
   weekly. Accepted Checkov findings are skipped inline with the reason.
 
-Latest results (v1.1.0, 2026-11-24): `terraform test` 9/9 and pytest 9/9
-pass with dummy AWS credentials and a mocked SES send, and all stacks validate.
-A live four-account scan with the KMS key and access logging on passed end to
-end, including the report email, and a later run passed on Prowler 5.45.0 with
-`scan_workflow_path` set ([docs/PROOF.md](docs/PROOF.md)).
+Latest results (v1.2.0 release candidate, 2026-12-02): pytest 509 passed, `terraform test`
+9/9 and all three stacks validate, with Jev, Claude and SES stubbed and dummy AWS credentials.
+CI and the security scans (Checkov, Trivy, Gitleaks, zizmor, CodeQL) pass on the release PR.
+A live four-account scan with the same triage code passed end to end: the baseline came from
+the previous run on `main`, the new findings were ranked by Jev and advised by Claude, and the
+email was sent. The paths for unreadable reports and malformed baselines are covered by unit
+tests only. GovCloud is untested.
 Details: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

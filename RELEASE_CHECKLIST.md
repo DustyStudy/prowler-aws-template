@@ -19,7 +19,7 @@ Status: PASS, FAIL, OPEN (needs a run that can't happen locally), BLOCKED (needs
 | 5 | No open Dependabot, code-scanning or secret-scanning alerts | PASS (baseline) | GitHub API 2026-12-01: 0 / 0 / 0 |
 | 6 | Independent security review of `v1.1.0..HEAD`: no unresolved high/critical | PASS | 0 critical/high. Findings B1-B9 below. Fix commit `fd2b0c6` reviewed by a separate Opus reviewer: found B10, fixed in `2372d69`. Opus reviewer (security) + Sonnet reviewer (correctness). Codex (gpt-6.2-astra) attempted 2026-12-01 but hit its plan's usage limit before any output; unavailable until 2026-12-05 |
 | 7 | CI and Security Scan pass on the release PR head | PASS on `fd2b0c6`; re-check `2372d69` | 12/12 on PR #48 at `fd2b0c6` (Terraform x3, pytest, CodeQL x3, Checkov, Trivy x2, Gitleaks, zizmor) |
-| 8 | Live scan with triage passes on the release candidate | OPEN | Private copy run 46338272321 (2026-11-30, `a3a2648`) passed with triage, Jev, Claude and email, but predates harden-runner 2.23.0 and AWS provider 6.74.0 |
+| 8 | Live scan with triage passes on the release candidate | PASS | 2026-12-02, private copy `main` at `eea1dd9` (prowler-aws #50: the same triage code and tests as this branch at `2372d69`, plus harden-runner v2.23.0), manual run 46806198721: discover, 4/4 scans, triage and email succeeded in 6 min 42 s with egress blocked in every job. The new baseline lookup picked run 46338272321 (manual, 2026-11-30, on `main`). Triage: 7 new findings in 7 checks, ranked by Jev and advised by Claude, no skip or timeout warnings. SES returned a MessageId. Not covered live: the AWS provider 6.74.0 bump (no apply was needed; covered by `terraform validate`/`test`) and the malformed-input paths (unit tests only) |
 | 9 | README and CHANGELOG match the code | OPEN | |
 | 10 | Release cut: CHANGELOG `[1.2.0]` dated, tag, GitHub release | BLOCKED (owner approval) | Merge to `main` and publishing need the owner |
 | 11 | GovCloud partition | OPEN (not a release commitment) | Documented as untested |
@@ -52,4 +52,4 @@ None created by this session.
 
 ## Resume point
 
-Fixes on `2372d69` (PR #48, draft). Synced into the private copy as prowler-aws PR #50 (plus harden-runner v2.23.0). Next: merge #50 (owner approved the sync and live scan on 2026-12-01), dispatch a manual scan of the private `main`, record it in #8.
+Fixes on `2372d69` (PR #48, draft). Synced into the private copy as prowler-aws PR #50 (plus harden-runner v2.23.0). prowler-aws #50 merged (owner approved the sync and live scan, 2026-12-01) and the live scan passed (#8). Next: owner approval to merge PR #48, date `[1.2.0]`, tag `v1.2.0` and publish the release.
