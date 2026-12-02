@@ -13,8 +13,9 @@ Env: TYPESAFE_API_KEY (optional). Without it, or if Jev cannot be reached, the n
      text in one finding cannot remove the advice for the others. Without the key, or if the call
      fails any other way, or has no reply after BATCH_DEADLINE seconds, the groups carry no advice.
 
-Runs in a job that holds no AWS credentials. Jev and Claude get one record per check, with account
-IDs and resource names removed; Claude never sees which accounts a check failed in.
+Runs in a job that holds no AWS credentials. Jev and Claude get one record per check, with 12-digit
+IDs and the finding's own resource name and ARN masked; other identifiers in the status text are sent
+as they are. Claude never sees which accounts a check failed in.
 
 config/triage-context.json is optional (copy config/triage-context.example.json). It holds the owner's rules
 for planned changes (a role name or a tag, per check).
@@ -160,10 +161,16 @@ def find_new(reports_dir: Path, previous: dict | None, context: list[dict] | Non
             continue  # per-framework compliance files share the prefix but are not findings lists
         # An account with nothing failing, or an empty report, still gets its (now empty) list replaced.
         by_account: dict[str, list[dict]] = {path.name[len("prowler-"):][:12]: []}
-        for f in json.loads(path.read_text(encoding="utf-8")):
-            active = by_account.setdefault(f["cloud"]["account"]["uid"], [])
-            if f.get("status_code") == "FAIL" and f.get("status") != "Suppressed":
-                active.append(f)
+        try:
+            for f in json.loads(path.read_text(encoding="utf-8")):
+                active = by_account.setdefault(f["cloud"]["account"]["uid"], [])
+                if f.get("status_code") == "FAIL" and f.get("status") != "Suppressed":
+                    _key(f), _masked(f)  # fail here, on this file, rather than below for every account
+                    active.append(f)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as err:
+            # A scan killed mid-write leaves a truncated file: skip it, so its accounts keep their earlier list.
+            print(f"::warning::Skipped {path.name} ({type(err).__name__}); its findings are not compared this run")
+            continue
         for account, findings in by_account.items():
             before = set((previous or {}).get(account, []))
             seen[account] = sorted({_key(f) for f in findings})
@@ -197,7 +204,11 @@ def ask_jev(state: dict, api_key: str) -> dict:
             with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310 - fixed https URL
                 answers = json.load(response)["answers"]
                 # float() rejects a malformed answer here, where the caller's fallback handles it.
-                return {"exposure": float(answers["exposure"]["score"]), "paid": float(answers["paid"]["noul"])}
+                scores = {"exposure": float(answers["exposure"]["score"]), "paid": float(answers["paid"]["noul"])}
+                # NaN and Infinity parse as floats; off-scale scores would break the email's labels and order.
+                if not (0 <= scores["exposure"] <= 2 and 0 <= scores["paid"] <= 1):
+                    raise ValueError(f"Jev score off its scale: {scores}")
+                return scores
         except urllib.error.HTTPError as err:
             if err.code not in (429, 529) or attempt == 2:
                 raise
@@ -566,9 +577,27 @@ def advise(groups: list[dict], ask=None, ask_one=None) -> bool:
     return any(g["claude"] for g in groups)
 
 
+def load_previous(path: Path) -> dict | None:
+    """The previous run's seen-findings map {account: [hashed IDs]}, or None. It is a downloaded artifact:
+    a file of another shape, or an empty map, counts as no baseline rather than failing every run after it."""
+    if not path.is_file():
+        return None
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = "unreadable"
+    if previous is None or previous == {}:
+        return None
+    if not (isinstance(previous, dict) and all(isinstance(ids, list) and all(isinstance(i, str) for i in ids)
+                                               for ids in previous.values())):
+        print("::warning::The previous seen-findings list is malformed; every finding counts as new this run")
+        return None
+    return previous
+
+
 def main() -> None:
     reports_dir, previous_path, out_dir = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    previous = json.loads(previous_path.read_text(encoding="utf-8")) if previous_path.is_file() else None
+    previous = load_previous(previous_path)
     seen, groups = find_new(reports_dir, previous, load_context(CONTEXT_FILE))
 
     api_key = os.environ.get("TYPESAFE_API_KEY")

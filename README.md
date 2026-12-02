@@ -278,7 +278,13 @@ scan_workflow_path    = ".github/workflows/prowler-scan.yml" # after step 3's su
   but no AWS credentials. Its allowlist is different: GitHub, Azure artifact storage, PyPI,
   `api.typesafe.ai` and `api.anthropic.com`, and no `*.amazonaws.com`. It reads the scan's
   findings, so with a secret set, masked finding text leaves your AWS boundary
-  (see [Email reports](#email-reports-optional)).
+  (see [Email reports](#email-reports-optional)). GitHub and Azure artifact storage are
+  multi-tenant here too, so a compromised package could still send the keys out that way;
+  every package the job installs is hash-pinned.
+- The `triage` job takes its baseline (the previous `seen-findings` list) only from a
+  scheduled or manual run whose commit is on the default branch, so a fork pull request or
+  a tag named like the branch cannot supply it. A malformed list, or a truncated report from
+  a failed scan, is skipped with a warning instead of failing the job.
 - The reports bucket is versioned, so a report overwritten by a workflow on `main` stays
   recoverable (`aws s3api list-object-versions`) until its old version expires. Nothing
   alerts on an overwrite, and a plain download returns the newest version.

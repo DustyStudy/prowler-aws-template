@@ -1,9 +1,10 @@
-# Release checklist: v1.1.0
+# Release checklist: v1.2.0
 
-Release branch: `release/v1-rc` (from `main` at `ecf84bf`). Scope: the
-`[Unreleased]` section of `CHANGELOG.md` plus fixes from the release review.
-Baseline: the README's documented setup, workflows and security notes, and the
-commercial AWS partition (GovCloud is documented but marked untested).
+Release branch: `release/v1.2-rc` (from `main` at `2c816c3`). Scope: the
+`[Unreleased]` section of `CHANGELOG.md` (findings triage, #37 to #47, plus
+Dependabot bumps) and fixes from the release review. Baseline: the README's
+documented setup, workflows and security notes, commercial partition.
+v1.1.0's checklist is in git at tag `v1.1.0`.
 
 Status: PASS, FAIL, OPEN (needs a run that can't happen locally), BLOCKED (needs the owner).
 
@@ -11,50 +12,43 @@ Status: PASS, FAIL, OPEN (needs a run that can't happen locally), BLOCKED (needs
 
 | # | Criterion | Status | Evidence / blocker |
 |---|---|---|---|
-| 1 | All three Terraform stacks pass `fmt -check` and `validate` | PASS | Local, Terraform 1.16.6, 2026-11-24. CI pins 1.15.9: see #8 |
-| 2 | `terraform test` passes for the scanner stack (trust, org limit, S3, SES, versioning) | PASS | 9 passed, 0 failed, incl. defaults-unchanged, KMS-on and access-logging-on runs (plan-only, dummy credentials: **mocked AWS**) |
-| 3 | Report email tests pass | PASS | pytest 9 passed in a fresh venv from `requirements/dev.txt --require-hashes`; SES is mocked by `DRY_RUN` |
-| 4 | Hash-pinned Prowler lock installs on Linux / Python 3.12 and runs | PASS | `python:3.12-slim` container: `pip install --no-deps --require-hashes -r requirements/prowler.txt` OK; `prowler --version` = 5.45.0; `prowler aws --list-checks` = 662 checks. `pip check` notes h2/pymongo above upstream exact pins: intended, see `requirements/prowler-overrides.txt` |
-| 5 | No hardcoded `arn:aws:` in Terraform, CloudFormation or workflows | PASS | grep: only README SCP guidance and a test fixture |
-| 6 | No open Dependabot, code-scanning or secret-scanning alerts | PASS | GitHub API, 2026-11-24: 0 / 0 / 0 |
-| 7 | Independent security review: no unresolved high/critical findings | PASS | Fable reviewer: 0 critical/high. Codex (gpt-6-astra) review: 2 medium email-script bugs (body not counted in SES size, KeyError on missing metadata) and 1 overstated versioning claim, all fixed with tests. Remaining items fixed or documented (see Decisions). Codex confirm pass on the KMS/logging change: 1 medium (kms:ViaService used the partition DNS suffix; KMS docs require `.amazonaws.com` in all partitions), fixed |
-| 8 | CI (Terraform 1.15.9, pytest) and Security Scan (Gitleaks, Checkov, Trivy) pass on the release PR | PASS (re-check on head) | 12/12 checks passed on `4e90bb1` (PR #34): Terraform ×3, pytest, CodeQL, Checkov, Trivy, Gitleaks, zizmor. Later commits only touch the email script, its tests and docs; confirm green on the PR head before merge |
-| 9 | Live org-wide scan passes on the release candidate (new workflow, region variables, email script) | PASS | Run 2 (2026-11-24, private copy after merging the synced workflow, `3f46956`): discover without blob egress, 4/4 scans, triage and email succeeded in 6 min 27 s; `SCAN_REGIONS` resolved via default; email sent under the `ses:Recipients` policy. Private copy runs Prowler 5.43.0, so 5.45.0 is covered by #4 (container) only |
-| 10 | `scan_workflow_path` (OIDC `sub` pinned to the workflow file) works live | PASS | 2026-11-24, private copy: subject template with `job_workflow_ref` (immutable IDs kept), plan changed only `sub`, applied; scan 4/4 succeeded ([docs/PROOF.md](docs/PROOF.md)) |
-| 11 | Versioning, SES recipient condition, KMS key and access logging apply cleanly to an existing deployment, and a scan uploads to the KMS-encrypted bucket | PASS (logs pending) | Private copy, 2026-11-24: plan 11 add / 3 change / 0 destroy, applied. Run 1 uploaded 236 objects; head-object shows `aws:kms` with the new key and bucket key enabled; versioning Enabled. Access-log delivery not yet observed (S3 delivers with hours of delay) |
-| 12 | README and CHANGELOG match the code | PASS | Fixed claims: scan results visibility, egress allowlist, GovCloud steps, 256-account limit, ProwlerScan read scope |
-| 13 | Release cut: CHANGELOG `[1.1.0]` dated, tag `v1.1.0`, GitHub release | PASS | PR #34 squash-merged as `667bf33` after 12/12 checks; tag `v1.1.0` and release published 2026-11-24 (owner approved after the live scan) |
-| 14 | GovCloud partition | OPEN (not a release commitment) | Documented as untested in README; no GovCloud org available |
+| 1 | All three Terraform stacks pass `fmt -check` and `validate` | PASS (baseline) | Local Terraform 1.16.6, 2026-12-01, on `2c816c3` (AWS provider 6.74.0) |
+| 2 | `terraform test` passes for the scanner stack | PASS (baseline) | 9 passed, 0 failed. Plan-only, dummy credentials: **mocked AWS** |
+| 3 | pytest passes in a fresh venv from the hash-pinned lock | PASS (baseline) | 488 passed, fresh venv, `pip install --require-hashes -r requirements/dev.txt`. Jev, Claude and SES are stubbed: **mocked** |
+| 4 | No hardcoded `arn:aws:` in Terraform or workflows | PASS (baseline) | grep over `terraform/` and `.github/`: none outside tests |
+| 5 | No open Dependabot, code-scanning or secret-scanning alerts | PASS (baseline) | GitHub API 2026-12-01: 0 / 0 / 0 |
+| 6 | Independent security review of `v1.1.0..HEAD`: no unresolved high/critical | IN PROGRESS | Opus reviewer (security) + Sonnet reviewer (correctness). Codex (gpt-6.2-astra) attempted 2026-12-01 but hit its plan's usage limit before any output; unavailable until 2026-12-05 |
+| 7 | CI and Security Scan pass on the release PR head | OPEN | |
+| 8 | Live scan with triage passes on the release candidate | OPEN | Private copy run 46338272321 (2026-11-30, `a3a2648`) passed with triage, Jev, Claude and email, but predates harden-runner 2.23.0 and AWS provider 6.74.0 |
+| 9 | README and CHANGELOG match the code | OPEN | |
+| 10 | Release cut: CHANGELOG `[1.2.0]` dated, tag, GitHub release | BLOCKED (owner approval) | Merge to `main` and publishing need the owner |
+| 11 | GovCloud partition | OPEN (not a release commitment) | Documented as untested |
 
 ## Decisions
 
-- **Release as 1.1.0** (minor): new optional variables, no breaking interface changes.
-- **Reports bucket versioning on**, noncurrent versions expire after `report_retention_days`. Overwritten or expired reports can be retained up to 2× the retention window; at ~300 MB/week this is cents per month.
-- **SES `ses:Recipients` restricted to `report_email`.** Upgrade note: the `REPORT_EMAIL` repo variable must equal `report_email` in tfvars, as the README already requires, or the email send is denied.
-- **Production hardening is opt-in** (owner delegated the call, 2026-11-24): `create_kms_key` (CMK, rotation, 30-day deletion window, bucket key) and `enable_access_logging` (separate SSE-S3, TLS-only log bucket; S3 log delivery doesn't support SSE-KMS targets). Defaults stay off so the documented cost (<$1/month) and existing deployments are unchanged; the README's Production hardening section tells production users to turn both on.
-- **Runner KMS grant is `kms:GenerateDataKey` + `kms:Decrypt`** with `kms:ViaService = s3.<region>`: Decrypt is required for multipart uploads (reports over 8 MB). The runner has no `s3:GetObject`, so it still can't read reports back.
-- **`docs/COST.md` no longer suggests making the repo public** to save Actions minutes (would expose findings).
-- **Test file needs Terraform >= 1.11** (`override_during`); stacks still accept >= 1.10. CI pins 1.15.9.
-- **Egress allowlist kept multi-tenant** (`*.amazonaws.com`, `*.blob.core.windows.net`): narrowing to per-service hosts risks breaking Prowler across regions; documented instead. Removed the unused blob entry from `discover`.
-- **Not done:** Dependabot pip version updates (only security updates touch the lock), Prowler upgrade to 5.52.0 (would invalidate the 5.43 allowlist evidence further), chunking >256 accounts (documented limit).
-- **Template repo `main` is protected** by the active "Protect main" ruleset (PR required, squash only, required CI and security checks, CodeQL gate, no force push or deletion, no bypass) and release tags by "Protect release tags". An earlier note here said it was unprotected: the classic branch-protection API doesn't report rulesets.
+- **Release as 1.2.0** (minor): the triage job, new optional secrets and config, no breaking changes; users without `REPORT_EMAIL` see no change.
+- **Baseline trust by ancestry, not by storage move.** The reviewer's stronger option (keep the baseline in the reports bucket, written under the `main`-pinned OIDC role) would give the triage job, or the email job, a new S3 read/write path and change IAM. The compare-API check closes the reachable paths (fork PRs, tag named `main`) with no new permissions. Residual: anyone who can merge to `main` can change the baseline, which they could already do by changing the workflow.
+- **Bad inputs degrade, never stop the report.** Truncated reports, malformed baselines and off-scale Jev scores now each fall back the way a missing input already did.
+- **Codex review not available** (usage limit until 2026-12-05). An Opus reviewer covered security, and a Sonnet reviewer covered correctness in its place.
 
-## Blockers needing the owner
+## Bugs and vulnerabilities
 
-None for v1.1.0. Follow-ups after release:
-
-1. Access-log delivery to `prowler-reports-logs-<account>`: configuration verified 2026-11-24; first delivery not yet observed.
-2. Done 2026-11-24: live run on Prowler 5.45.0 and with `scan_workflow_path` set (both passed).
-3. GovCloud: no GovCloud organization available to test.
+| ID | Finding | Severity | Status | Fix / evidence |
+|---|---|---|---|---|
+| B1 | Triage baseline lookup trusted any completed run labelled with the default branch name: a fork PR from its own `main` (editing the workflow to add `pull_request`) or a tag named `main` could supply `seen-findings` and hide findings from "new", or poison it so triage fails every run | Medium (security) | FIXED | `prowler-scan.yml`: only `schedule`/`workflow_dispatch` runs whose `headSha` the compare API reports as on the default branch. Dry run against the private copy's 10 latest runs: all accepted (`ahead`); a non-ancestor commit returns `behind` and is skipped. Workflow logic: no unit test (shell step), verified by the dry run and actionlint/zizmor |
+| B2 | One truncated/malformed report (scan killed at 180 min, `if: always()` upload) failed triage for every account | Medium | FIXED | `find_new` skips the file with a warning; its accounts keep their earlier list. Tests `test_a_bad_report_file_*`, `test_a_report_of_the_wrong_shape_*` (4 cases): failed before, pass after |
+| B3 | Malformed previous `seen-findings.json` (`["x"]`, non-list values, invalid JSON) crashed triage on every run until expiry | Medium | FIXED | `load_previous` validates `{str: [str]}`, else no baseline + warning. Test `test_a_bad_or_empty_previous_list_*` (6 cases): 5 failed before, pass after |
+| B4 | An empty baseline `{}` was reported as a real baseline, so the "no earlier scan" caveat was missing | Low | FIXED | `load_previous` returns None for `{}`; same test |
+| B5 | Jev `NaN`/`Infinity`/off-scale scores passed through and made the email drop the whole new-findings section | Low | FIXED | `ask_jev` rejects scores outside 0–2 / 0–1; rank treats it as a failed call. Test `test_jev_scores_outside_the_scale_are_rejected` (4 cases): failed before, pass after |
+| B6 | Workflow comment and script docstring said account IDs and resource names were "removed"; only 12-digit IDs and the finding's own resource are masked | Docs | FIXED | Comments corrected; README/CHANGELOG already accurate |
+| B7 | README didn't repeat the multi-tenant egress caveat for the triage job's API keys | Docs | FIXED | README security notes |
+| B8 | `_masked` also masks a short resource name where it appears inside other words (e.g. a bucket named `logs`) | Low | ACCEPTED | Over-masking is the safe failure for a privacy control; it can only degrade ranking/advice text. See Decisions |
+| B9 | Email rounds exposure half-to-even (`0.5` → Hygiene, `1.5` → Direct) | Low | ACCEPTED | Jev scores are continuous; exact .5 is a tie either way. NaN, the crashing case, is fixed by B5 |
 
 ## AWS resources
 
-Created in the owner's private deployment by the owner's apply (not disposable, part of the release): KMS key + alias `alias/prowler-reports`, log bucket `prowler-reports-logs-<account>` and its settings, versioning on the reports bucket. Nothing created by this session.
-
-## Notes
-
-- The private copy's #19 says harden-runner disables itself on private repos without a StepSecurity plan. Run 1's log shows the agent starting with `EgressPolicy:block`, `Private:true` and the allowlist loaded in every job, and no disable message. Enforcement of a blocked call was not tested; template docs unchanged.
+None created by this session.
 
 ## Resume point
 
-Released 2026-11-24 as v1.1.0. The release branch and worktree were removed after merge.
+Baseline done on `2c816c3`. Next: integrate review findings, fix, rerun checks.
