@@ -283,8 +283,9 @@ scan_workflow_path    = ".github/workflows/prowler-scan.yml" # after step 3's su
   every package the job installs is hash-pinned.
 - The `triage` job takes its baseline (the previous `seen-findings` list) only from a
   scheduled or manual run whose commit is on the default branch, so a fork pull request or
-  a tag named like the branch cannot supply it. A malformed list, or a truncated report from
-  a failed scan, is skipped with a warning instead of failing the job.
+  a tag named like the branch cannot supply it. A malformed list, a truncated report from
+  a failed scan, or a finding of an unknown shape is skipped with a warning instead of
+  failing the job, and the email says how many reports or findings were left out.
 - The reports bucket is versioned, so a report overwritten by a workflow on `main` stays
   recoverable (`aws s3api list-object-versions`) until its old version expires. Nothing
   alerts on an overwrite, and a plain download returns the newest version.

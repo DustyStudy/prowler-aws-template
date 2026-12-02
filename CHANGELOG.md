@@ -67,7 +67,9 @@ credentials.
   `(triage missing)`, instead of leaving the section out without a word.
 - A truncated or malformed report from a failed or timed-out scan no longer
   fails the whole `triage` job: that file is skipped with a warning and its
-  accounts keep their earlier seen-findings list.
+  accounts keep their earlier seen-findings list. A failed finding of an
+  unknown shape is left out on its own. The email says how many files or
+  findings were left out.
 - A malformed or empty previous seen-findings list counts as no baseline
   instead of failing triage on every run until the artifact expires, and the
   email then says there was no earlier scan to compare with.
