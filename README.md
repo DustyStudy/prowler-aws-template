@@ -334,7 +334,7 @@ restrict regions or protect IAM roles (for example
 - `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
   weekly. Accepted Checkov findings are skipped inline with the reason.
 
-Latest results (v1.2.0 release candidate, 2026-12-02): pytest 509 passed, `terraform test`
+Latest results (v1.2.0 release, 2026-12-02): pytest 509 passed, `terraform test`
 9/9 and all three stacks validate, with Jev, Claude and SES stubbed and dummy AWS credentials.
 CI and the security scans (Checkov, Trivy, Gitleaks, zizmor, CodeQL) pass on the release PR.
 A live four-account scan with the same triage code passed end to end: the baseline came from
