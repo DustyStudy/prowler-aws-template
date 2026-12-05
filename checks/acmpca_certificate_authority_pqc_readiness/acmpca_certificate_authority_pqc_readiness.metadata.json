@@ -35,5 +35,5 @@
   ],
   "DependsOn": [],
   "RelatedTo": [],
-  "Notes": "Custom check. NSA CSA PP-26-4956 §3, §4, Appendix Table II. Grades follow NSA CSA PP-26-4956 (2026-12-01). PASS: post-quantum or hybrid PQ; the status text says whether it also meets CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). FAIL at medium: CNSA 1.0 classical, interim only [§2, Appendix Table II]. FAIL at high: below CNSA 1.0 [§1, §2]. MANUAL: a value the grading tables do not know. Tables: checks/pqc_grading.py."
+  "Notes": "Custom check. NSA CSA PP-26-4956 §3, §4, Appendix Table II. Grades follow NSA CSA PP-26-4956 (2026-12-01). PASS: post-quantum or hybrid PQ; the status text says whether it also meets CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). FAIL at medium: CNSA 1.0 classical, interim only [§2, Appendix Table II]. FAIL at high: below CNSA 1.0 [§1, §2]. MANUAL: an unknown KMS key spec, certificate algorithm or CloudFront policy, or listeners that could not be read; unknown ELB, API Gateway and Transfer policies FAIL at high. Tables: checks/pqc_grading.py."
 }

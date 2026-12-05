@@ -11,7 +11,9 @@ Toward Post-Quantum" (2026-12-01). Section numbers below are the advisory's.
                          TLS 1.3-only policy [§2, Appendix Table II]
   broken   FAIL, high    RSA 2048, P-256, secp256k1, SM2, EdDSA, TLS below 1.2,
                          or TLS 1.2 with suites outside CNSA 1.0 [§1, §2]
-  None     MANUAL        a value these tables do not know yet
+  None     MANUAL        an unknown KMS key spec, certificate algorithm or
+                         CloudFront policy, or listeners that could not be read.
+                         Unknown ELB, API Gateway and Transfer policies grade broken.
 
 A TLS policy that offers hybrid ML-KEM grades pq even though it still offers
 classical groups to clients without PQ support; one that allows TLS 1.0 or 1.1
@@ -64,9 +66,9 @@ CERT_KEY_ALGORITHMS = {
 # ALB and NLB listeners. Every other ELB policy allows TLS 1.2 with AES-128
 # suites or an older protocol, so anything not listed and not TLS 1.3-only is broken.
 ELB_POLICIES = {
-    # Pure ML-KEM-1024, ALB only.
+    # Pure ML-KEM-1024, ALB only. INTEROP2 also allows TLS 1.2, which has no ML-KEM.
     "ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07": "cnsa2",
-    "ELBSecurityPolicy-TLS13-1-2-CNSA2-INTEROP2-FIPS-PQ-2026-07": "cnsa2",
+    "ELBSecurityPolicy-TLS13-1-2-CNSA2-INTEROP2-FIPS-PQ-2026-07": "pq",
     "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09": "pq",
     "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09": "pq",
     "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09": "pq",
@@ -140,7 +142,11 @@ def apigateway_grade(policy):
     return "interim" if (policy or "").startswith(APIGATEWAY_TLS13_ONLY_PREFIX) else "broken"
 
 
-def transfer_grade(policy):
+def transfer_grade(policy, protocols=()):
+    # The ML-KEM in these policies is SSH key exchange only: FTPS and AS2 still
+    # use classical TLS and FTP is cleartext. A server with no protocols listed is SFTP.
+    if set(protocols or ["SFTP"]) - {"SFTP"}:
+        return "broken"
     return "pq" if policy in TRANSFER_PQ_POLICIES else "broken"
 
 

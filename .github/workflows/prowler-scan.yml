@@ -172,7 +172,7 @@ jobs:
       # A second run, because --checks-folder on the main run turns off Prowler's
       # default execution and with it the compliance/ CSVs. Its findings are
       # appended to the main OCSF file so the summary, triage and email count them;
-      # its own HTML/CSV go to S3 as prowler-pqc-<account>.*.
+      # its own HTML/CSV go to S3 as prowler-pqc-<account>.{html,csv}.
       - name: Run PQC readiness checks
         env:
           PYTHONPATH: ${{ github.workspace }}/checks # pqc_grading.py; Prowler copies only the check folders
@@ -203,8 +203,10 @@ jobs:
           main="output/prowler-${ACCOUNT_ID}.ocsf.json"
           pqc="output/prowler-pqc-${ACCOUNT_ID}.ocsf.json"
           if [[ -f "$main" && -f "$pqc" ]]; then
-            jq -s 'add' "$main" "$pqc" > "$main.tmp"
-            mv "$main.tmp" "$main"
+            # Temp file outside output/ so a failed merge leaves nothing for the S3 upload.
+            jq -s 'add' "$main" "$pqc" > "$RUNNER_TEMP/merged.ocsf.json"
+            mv "$RUNNER_TEMP/merged.ocsf.json" "$main"
+            rm "$pqc" # its findings are in the main file now; keeping both would double-count them
           fi
 
       - name: Upload reports to S3

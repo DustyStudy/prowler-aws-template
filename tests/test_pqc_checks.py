@@ -160,6 +160,7 @@ class Domain:
 class Server:
     id: str
     security_policy_name: str = ""
+    protocols: list = dataclasses.field(default_factory=list)
     arn: str = "arn:aws:transfer:us-east-1:111111111111:server/s"
     region: str = "us-east-1"
 
@@ -250,12 +251,15 @@ def test_elbv2_grades_the_weakest_tls_listener():
             _lb("res", "ELBSecurityPolicy-TLS13-1-2-Res-2021-06"),
             _lb("rfc9151", "ELBSecurityPolicy-TLS13-1-2-RFC9151-FIPS-2023-07"),
             _lb("rfc9151-ext0", "ELBSecurityPolicy-TLS13-1-2-Ext0-RFC9151-FIPS-2023-07"),
+            _lb("interop2", "ELBSecurityPolicy-TLS13-1-2-CNSA2-INTEROP2-FIPS-PQ-2026-07"),
             _lb("http-only", None, protocol="HTTP"),
-            LB("unknown", {"l": Listener("HTTPS", "ELBSecurityPolicy-2016-08")}, listener_discovery_failed=True),
+            LB("unread", {}, listener_discovery_failed=True),
         ]
     }
     reports = run_check("elbv2_listener_pqc_readiness", "elbv2_client", types.SimpleNamespace(loadbalancersv2=lbs))
-    assert outcomes(reports) == [PASS, PASS, PASS, WARN, FAIL, FAIL, FAIL, WARN, FAIL]
+    assert outcomes(reports) == [PASS, PASS, PASS, WARN, FAIL, FAIL, FAIL, WARN, FAIL, PASS, MANUAL]
+    assert "not CNSA 2.0" in reports[9].status_extended
+    assert "could not be read" in reports[10].status_extended
     assert "meets CNSA 2.0" in reports[0].status_extended
     assert "ELBSecurityPolicy-2016-08" in reports[4].status_extended
 
@@ -304,10 +308,16 @@ def test_transfer_grades_security_policy():
             Server("b", "TransferSecurityPolicy-FIPS-2025-03"),
             Server("c", "TransferSecurityPolicy-PQ-SSH-Experimental-2023-04"),
             Server("d", "TransferSecurityPolicy-SshAuditCompliant-2025-02"),
+            Server("sftp", "TransferSecurityPolicy-2025-03", [types.SimpleNamespace(value="SFTP")]),
+            # The ML-KEM is SSH key exchange only: FTPS/AS2 use classical TLS, FTP is cleartext.
+            Server("ftps", "TransferSecurityPolicy-2025-03", [types.SimpleNamespace(value="FTPS")]),
+            Server("as2", "TransferSecurityPolicy-AS2Restricted-2025-07", ["AS2"]),
+            Server("mixed", "TransferSecurityPolicy-2025-03", ["SFTP", "FTP"]),
         ]
     }
     reports = run_check("transfer_server_pqc_readiness", "transfer_client", types.SimpleNamespace(servers=servers))
-    assert outcomes(reports) == [PASS, PASS, FAIL, FAIL]
+    assert outcomes(reports) == [PASS, PASS, FAIL, FAIL, PASS, FAIL, FAIL, FAIL]
+    assert "for SFTP, FTP" in reports[7].status_extended
 
 
 def test_worst_orders_grades():

@@ -8,6 +8,9 @@ class elbv2_listener_pqc_readiness(Check):
         findings = []
         for lb in elbv2_client.loadbalancersv2.values():
             if lb.listener_discovery_failed:
+                report = Check_Report_AWS(metadata=self.metadata(), resource=lb)
+                set_status(report, None, f"ELBv2 {lb.name} listeners could not be read")
+                findings.append(report)
                 continue
             policies = sorted(
                 {listener.ssl_policy or "<none>" for listener in lb.listeners.values() if listener.protocol in ("HTTPS", "TLS")}

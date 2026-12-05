@@ -9,6 +9,11 @@ class transfer_server_pqc_readiness(Check):
         for server in transfer_client.servers.values():
             report = Check_Report_AWS(metadata=self.metadata(), resource=server)
             policy = server.security_policy_name or "<none>"
-            set_status(report, transfer_grade(server.security_policy_name), f"Transfer Family server {server.id} uses {policy}")
+            protocols = [getattr(p, "value", p) for p in server.protocols]
+            set_status(
+                report,
+                transfer_grade(server.security_policy_name, protocols),
+                f"Transfer Family server {server.id} uses {policy} for {', '.join(protocols) or 'SFTP'}",
+            )
             findings.append(report)
         return findings

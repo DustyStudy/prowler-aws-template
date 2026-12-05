@@ -222,11 +222,11 @@ Cybersecurity Advisory PP-26-4956, *Immediate Actions to Push Toward Post-Quantu
 
 | Grade | Prowler result | Examples |
 |---|---|---|
-| Post-quantum, CNSA 2.0 | PASS | KMS `ML_DSA_87`/`ML_KEM_1024`/AES-256, Private CA `ML_DSA_87`, ALB `*-CNSA2-*-PQ-2026-07` (ML-KEM-1024) |
-| Post-quantum, not CNSA 2.0 | PASS, text says "not CNSA 2.0" | KMS `ML_DSA_44/65`, ELB and API Gateway `*-PQ-2025-09` and Transfer Family `*-2025-03` (hybrid ML-KEM-768), CloudFront `TLSv1.2_2018` or later |
+| Post-quantum, CNSA 2.0 | PASS | KMS `ML_DSA_87`/`ML_KEM_1024`/AES-256, Private CA `ML_DSA_87`, ALB `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` (ML-KEM-1024, TLS 1.3 only) |
+| Post-quantum, not CNSA 2.0 | PASS, text says "not CNSA 2.0" | KMS `ML_DSA_44/65`, ELB and API Gateway `*-PQ-2025-09` and Transfer Family `*-2025-03` on SFTP-only servers (hybrid ML-KEM-768), CloudFront `TLSv1.2_2018` or later |
 | CNSA 1.0 classical, interim only [§2, Appendix Table II] | FAIL, medium | RSA 3072/4096, P-384/P-521, TLS 1.3-only classical policies, ELB `ELBSecurityPolicy-TLS13-1-2-RFC9151-FIPS-2023-07` (TLS 1.2 with CNSA 1.0 suites only) |
 | Below CNSA 1.0 [§1, §2] | FAIL, high | RSA 2048, P-256, secp256k1, SM2, Ed25519, TLS 1.0/1.1, TLS 1.2 policies without ML-KEM, PQ policies that still allow TLS 1.0, CloudFront's default certificate |
-| Not in the tables | MANUAL | A key spec or policy name AWS added later |
+| Unknown, or unreadable | MANUAL | A KMS key spec, certificate algorithm or CloudFront policy AWS added later, or load balancer listeners Prowler could not read. An unknown ELB, API Gateway or Transfer policy fails at high instead |
 
 | Check | Resource |
 |---|---|
@@ -236,7 +236,7 @@ Cybersecurity Advisory PP-26-4956, *Immediate Actions to Push Toward Post-Quantu
 | `elbv2_listener_pqc_readiness` | ALB HTTPS and NLB TLS listeners, one finding per load balancer for its weakest policy |
 | `cloudfront_distribution_pqc_readiness` | CloudFront viewer security policy |
 | `apigateway_domain_name_pqc_readiness` | API Gateway custom domain names |
-| `transfer_server_pqc_readiness` | Transfer Family servers |
+| `transfer_server_pqc_readiness` | Transfer Family servers. The ML-KEM is SSH key exchange only, so servers with FTPS, AS2 or FTP fail |
 
 How the grading reads AWS's documentation:
 
@@ -246,7 +246,8 @@ How the grading reads AWS's documentation:
   enables TLS 1.3, so its minimum version decides. Prowler's own
   `cloudfront_distributions_pqc_tls_enabled` is stricter: it passes only `TLSv1.3_2025`.
 - AWS's PQ TLS policies use ML-KEM-768, not CNSA 2.0's ML-KEM-1024. Only the ALB
-  `CNSA2` policies use ML-KEM-1024.
+  `CNSA2` policies use ML-KEM-1024, and the `INTEROP2` one also allows TLS 1.2, so only
+  `INTEROP1` grades CNSA 2.0.
 - ACM offers no post-quantum certificate key yet, so every ACM certificate grades
   interim at best.
 - Not checked: IAM server certificates (the API does not return the key algorithm).
@@ -254,14 +255,14 @@ How the grading reads AWS's documentation:
   available there. The checks grade by name, so they work in either partition.
 
 Prowler 5.45.0 also ships its own pass/fail PQC checks for ELB, CloudFront, API
-Gateway, Transfer Family and Private CA, which run in the main pass. The custom checks add
+Gateway, Transfer Family, Private CA and IAM Roles Anywhere trust anchors, which run in the main pass. The custom checks add
 the advisory's interim tier and cover KMS and ACM.
 
 **How they run.** The scan job runs a second Prowler pass with `--checks-folder checks`
 and `-c <the folder names>`, because `--checks-folder` on the main pass would turn off
 Prowler's default run and with it the `compliance/` CSVs. The second pass writes
-`prowler-pqc-<account>.{csv,html,ocsf.json}` next to the main report in S3, and its
-findings are appended to `prowler-<account>.ocsf.json`, so the job summary, triage and
+`prowler-pqc-<account>.{csv,html}` next to the main report in S3, and its OCSF
+findings are appended to `prowler-<account>.ocsf.json` (not kept separately, so nothing counts them twice), so the job summary, triage and
 email count them. The emailed HTML report is the main pass only. The extra pass needs
 no new permissions (`SecurityAudit` covers the reads) and takes a few minutes per account.
 `checks/pqc_grading.py` is not a check: the workflow puts `checks/` on `PYTHONPATH`
