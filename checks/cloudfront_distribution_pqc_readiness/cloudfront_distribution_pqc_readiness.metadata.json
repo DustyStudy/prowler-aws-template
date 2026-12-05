@@ -1,0 +1,39 @@
+{
+  "Provider": "aws",
+  "CheckID": "cloudfront_distribution_pqc_readiness",
+  "CheckTitle": "CloudFront distributions require TLS 1.2 or later so viewers get ML-KEM",
+  "CheckType": [
+    "Software and Configuration Checks/AWS Security Best Practices"
+  ],
+  "ServiceName": "cloudfront",
+  "SubServiceName": "",
+  "ResourceIdTemplate": "",
+  "Severity": "high",
+  "ResourceType": "AwsCloudFrontDistribution",
+  "ResourceGroup": "network",
+  "Description": "**CloudFront distributions** are graded by viewer `MinimumProtocolVersion` against NSA CSA PP-26-4956. CloudFront offers hybrid `X25519MLKEM768` on every TLS 1.3 connection, so `TLSv1.2_*` and `TLSv1.3_2025` pass (not CNSA 2.0); policies allowing TLS 1.0/1.1 or the default certificate fail.",
+  "Risk": "A distribution that still accepts TLS 1.0 or 1.1 lets old clients connect with broken key exchange and ciphers. The default CloudFront certificate pins the policy to TLSv1 and cannot be changed.",
+  "RelatedUrl": "",
+  "AdditionalURLs": [
+    "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/secure-connections-supported-viewer-protocols-ciphers.html",
+    "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+  ],
+  "Remediation": {
+    "Code": {
+      "CLI": "",
+      "NativeIaC": "",
+      "Other": "",
+      "Terraform": "```hcl\nresource \"aws_cloudfront_distribution\" \"<example_resource_name>\" {\n  # ...\n  viewer_certificate {\n    acm_certificate_arn      = aws_acm_certificate.example.arn\n    ssl_support_method       = \"sni-only\"\n    minimum_protocol_version = \"TLSv1.2_2021\" # FIX: TLS 1.3 viewers get ML-KEM\n  }\n}\n```"
+    },
+    "Recommendation": {
+      "Text": "Use a custom certificate and set the security policy to `TLSv1.2_2021` or later; choose `TLSv1.3_2025` once every client supports TLS 1.3, so no viewer falls back to classical key exchange.",
+      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    }
+  },
+  "Categories": [
+    "encryption"
+  ],
+  "DependsOn": [],
+  "RelatedTo": [],
+  "Notes": "Custom check. NSA CSA PP-26-4956 §1, §2. Grades follow NSA CSA PP-26-4956 (2026-12-01). PASS: post-quantum or hybrid PQ; the status text says whether it also meets CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). FAIL at medium: CNSA 1.0 classical, interim only [§2, Appendix Table II]. FAIL at high: below CNSA 1.0 [§1, §2]. MANUAL: a value the grading tables do not know. Tables: checks/pqc_grading.py."
+}

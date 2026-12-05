@@ -1,0 +1,40 @@
+{
+  "Provider": "aws",
+  "CheckID": "kms_key_pqc_readiness",
+  "CheckTitle": "KMS customer managed keys use a post-quantum or CNSA-grade key spec",
+  "CheckType": [
+    "Software and Configuration Checks/AWS Security Best Practices"
+  ],
+  "ServiceName": "kms",
+  "SubServiceName": "",
+  "ResourceIdTemplate": "",
+  "Severity": "high",
+  "ResourceType": "AwsKmsKey",
+  "ResourceGroup": "security",
+  "Description": "**KMS customer managed keys** are graded by `KeySpec` against NSA CSA PP-26-4956: `ML_DSA_*`, `ML_KEM_*` and symmetric keys pass; `RSA_3072`/`RSA_4096` and `ECC_NIST_P384`/`P521` are interim CNSA 1.0; `RSA_2048`, `ECC_NIST_P256`, `ECC_SECG_P256K1`, `ECC_NIST_EDWARDS25519` and `SM2` fail.",
+  "Risk": "Signatures and key agreement from RSA and elliptic-curve KMS keys can be forged or recovered by a cryptographically relevant quantum computer. Data signed or wrapped with them today stays exposed to harvest-now, decrypt-later collection.",
+  "RelatedUrl": "",
+  "AdditionalURLs": [
+    "https://docs.aws.amazon.com/kms/latest/developerguide/symm-asymm-choose-key-spec.html",
+    "https://docs.aws.amazon.com/kms/latest/developerguide/pqkeys.html",
+    "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+  ],
+  "Remediation": {
+    "Code": {
+      "CLI": "",
+      "NativeIaC": "",
+      "Other": "",
+      "Terraform": "```hcl\nresource \"aws_kms_key\" \"<example_resource_name>\" {\n  customer_master_key_spec = \"ML_DSA_87\" # FIX: CNSA 2.0 signature key\n  key_usage                = \"SIGN_VERIFY\"\n  deletion_window_in_days  = 30\n}\n```"
+    },
+    "Recommendation": {
+      "Text": "Create replacement keys with `ML_DSA_87` (signing) or `ML_KEM_1024` (key establishment), move callers to them, then schedule the classical keys for deletion. A key spec cannot be changed in place.",
+      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    }
+  },
+  "Categories": [
+    "encryption"
+  ],
+  "DependsOn": [],
+  "RelatedTo": [],
+  "Notes": "Custom check. NSA CSA PP-26-4956 §2, §3, Appendix Table II. Grades follow NSA CSA PP-26-4956 (2026-12-01). PASS: post-quantum or hybrid PQ; the status text says whether it also meets CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). FAIL at medium: CNSA 1.0 classical, interim only [§2, Appendix Table II]. FAIL at high: below CNSA 1.0 [§1, §2]. MANUAL: a value the grading tables do not know. Tables: checks/pqc_grading.py."
+}

@@ -1,0 +1,40 @@
+{
+  "Provider": "aws",
+  "CheckID": "elbv2_listener_pqc_readiness",
+  "CheckTitle": "ALB and NLB TLS listeners use a hybrid ML-KEM or TLS 1.3-only policy",
+  "CheckType": [
+    "Software and Configuration Checks/AWS Security Best Practices"
+  ],
+  "ServiceName": "elbv2",
+  "SubServiceName": "",
+  "ResourceIdTemplate": "",
+  "Severity": "high",
+  "ResourceType": "AwsElbv2LoadBalancer",
+  "ResourceGroup": "network",
+  "Description": "**ALB HTTPS and NLB TLS listeners** are graded by `SslPolicy` against NSA CSA PP-26-4956: the `*-PQ-2025-09` policies (hybrid ML-KEM) and the ALB `CNSA2` policies (ML-KEM-1024) pass, TLS 1.3-only classical policies are interim, and the rest fail. One finding per load balancer, graded by its worst listener.",
+  "Risk": "Classical TLS key exchange lets an attacker record traffic today and decrypt it once a quantum computer can break ECDHE. Policies that still allow TLS 1.2 with AES-128 suites, or TLS 1.0/1.1, fall below CNSA 1.0 now.",
+  "RelatedUrl": "",
+  "AdditionalURLs": [
+    "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/describe-ssl-policies.html",
+    "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/describe-ssl-policies.html",
+    "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+  ],
+  "Remediation": {
+    "Code": {
+      "CLI": "",
+      "NativeIaC": "",
+      "Other": "",
+      "Terraform": "```hcl\nresource \"aws_lb_listener\" \"<example_resource_name>\" {\n  load_balancer_arn = aws_lb.example.arn\n  port              = 443\n  protocol          = \"HTTPS\"\n  certificate_arn   = aws_acm_certificate.example.arn\n  ssl_policy        = \"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09\" # FIX: hybrid ML-KEM\n  default_action {\n    type             = \"forward\"\n    target_group_arn = aws_lb_target_group.example.arn\n  }\n}\n```"
+    },
+    "Recommendation": {
+      "Text": "Move each listener to a PQ policy such as `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09` (or `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` on ALB for CNSA 2.0), after checking that your clients negotiate it.",
+      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    }
+  },
+  "Categories": [
+    "encryption"
+  ],
+  "DependsOn": [],
+  "RelatedTo": [],
+  "Notes": "Custom check. NSA CSA PP-26-4956 §1, §2, Appendix Table II. Grades follow NSA CSA PP-26-4956 (2026-12-01). PASS: post-quantum or hybrid PQ; the status text says whether it also meets CNSA 2.0 (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384/512). FAIL at medium: CNSA 1.0 classical, interim only [§2, Appendix Table II]. FAIL at high: below CNSA 1.0 [§1, §2]. MANUAL: a value the grading tables do not know. Tables: checks/pqc_grading.py."
+}
