@@ -81,6 +81,9 @@ ELB_POLICIES = {
     # Offer ML-KEM but allow TLS 1.0.
     "ELBSecurityPolicy-TLS13-1-0-PQ-2025-09": "broken",
     "ELBSecurityPolicy-TLS13-1-0-FIPS-PQ-2025-09": "broken",
+    # RFC 9151 (CNSA 1.0): TLS 1.2 with AES-256-GCM ECDHE suites and P-384 only.
+    # Its Ext0 and INTEROP variants add RSA key exchange or P-256, so they stay broken.
+    "ELBSecurityPolicy-TLS13-1-2-RFC9151-FIPS-2023-07": "interim",
 }
 ELB_TLS13_ONLY_PREFIX = "ELBSecurityPolicy-TLS13-1-3-"
 
@@ -107,6 +110,7 @@ APIGATEWAY_POLICIES = {
     "SecurityPolicy_TLS13_1_2_Ext2_FIPS_PQ_2025_09": "pq",
     "TLS_1_0": "broken",
     "TLS_1_2": "broken",
+    "SecurityPolicy_TLS13_2025_EDGE": "interim",  # edge-optimized, TLS 1.3 only
 }
 APIGATEWAY_TLS13_ONLY_PREFIX = "SecurityPolicy_TLS13_1_3_"
 

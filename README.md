@@ -224,7 +224,7 @@ Cybersecurity Advisory PP-26-4956, *Immediate Actions to Push Toward Post-Quantu
 |---|---|---|
 | Post-quantum, CNSA 2.0 | PASS | KMS `ML_DSA_87`/`ML_KEM_1024`/AES-256, Private CA `ML_DSA_87`, ALB `*-CNSA2-*-PQ-2026-07` (ML-KEM-1024) |
 | Post-quantum, not CNSA 2.0 | PASS, text says "not CNSA 2.0" | KMS `ML_DSA_44/65`, ELB and API Gateway `*-PQ-2025-09` and Transfer Family `*-2025-03` (hybrid ML-KEM-768), CloudFront `TLSv1.2_2018` or later |
-| CNSA 1.0 classical, interim only [§2, Appendix Table II] | FAIL, medium | RSA 3072/4096, P-384/P-521, TLS 1.3-only classical policies |
+| CNSA 1.0 classical, interim only [§2, Appendix Table II] | FAIL, medium | RSA 3072/4096, P-384/P-521, TLS 1.3-only classical policies, ELB `ELBSecurityPolicy-TLS13-1-2-RFC9151-FIPS-2023-07` (TLS 1.2 with CNSA 1.0 suites only) |
 | Below CNSA 1.0 [§1, §2] | FAIL, high | RSA 2048, P-256, secp256k1, SM2, Ed25519, TLS 1.0/1.1, TLS 1.2 policies without ML-KEM, PQ policies that still allow TLS 1.0, CloudFront's default certificate |
 | Not in the tables | MANUAL | A key spec or policy name AWS added later |
 

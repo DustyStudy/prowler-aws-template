@@ -248,12 +248,14 @@ def test_elbv2_grades_the_weakest_tls_listener():
             _lb("mixed", "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09", "ELBSecurityPolicy-2016-08"),
             _lb("pq-tls10", "ELBSecurityPolicy-TLS13-1-0-PQ-2025-09"),
             _lb("res", "ELBSecurityPolicy-TLS13-1-2-Res-2021-06"),
+            _lb("rfc9151", "ELBSecurityPolicy-TLS13-1-2-RFC9151-FIPS-2023-07"),
+            _lb("rfc9151-ext0", "ELBSecurityPolicy-TLS13-1-2-Ext0-RFC9151-FIPS-2023-07"),
             _lb("http-only", None, protocol="HTTP"),
             LB("unknown", {"l": Listener("HTTPS", "ELBSecurityPolicy-2016-08")}, listener_discovery_failed=True),
         ]
     }
     reports = run_check("elbv2_listener_pqc_readiness", "elbv2_client", types.SimpleNamespace(loadbalancersv2=lbs))
-    assert outcomes(reports) == [PASS, PASS, PASS, WARN, FAIL, FAIL, FAIL]
+    assert outcomes(reports) == [PASS, PASS, PASS, WARN, FAIL, FAIL, FAIL, WARN, FAIL]
     assert "meets CNSA 2.0" in reports[0].status_extended
     assert "ELBSecurityPolicy-2016-08" in reports[4].status_extended
 
@@ -284,11 +286,13 @@ def test_apigateway_grades_security_policy():
         Domain("legacy.example.com", "TLS_1_2"),
         Domain("enhanced12.example.com", "SecurityPolicy_TLS13_1_2_2021_06"),
         Domain("none.example.com", ""),
+        Domain("edge.example.com", "SecurityPolicy_TLS13_2025_EDGE"),
+        Domain("edge12.example.com", "SecurityPolicy_TLS12_PFS_2025_EDGE"),
     ]
     reports = run_check(
         "apigateway_domain_name_pqc_readiness", "apigateway_client", types.SimpleNamespace(domain_names=domains)
     )
-    assert outcomes(reports) == [PASS, PASS, WARN, FAIL, FAIL, FAIL]
+    assert outcomes(reports) == [PASS, PASS, WARN, FAIL, FAIL, FAIL, WARN, FAIL]
     assert "<none>" in reports[5].status_extended
 
 
