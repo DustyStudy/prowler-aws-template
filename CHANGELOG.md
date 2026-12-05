@@ -9,6 +9,27 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+The first scan after updating reports a new FAIL for every classical key,
+certificate and TLS policy in scope (RSA 2048 ACM certificates, most load
+balancer listeners), so expect a long list of new findings in the first email.
+Mute the ones you accept with `config/mutelist.yaml`.
+
+### Added
+
+- Post-quantum readiness checks in `checks/`, graded against NSA
+  Cybersecurity Advisory PP-26-4956 ("Immediate Actions to Push Toward
+  Post-Quantum", 2026-12-01): KMS key specs, ACM certificate keys, Private CA
+  keys, ALB/NLB listener TLS policies, CloudFront viewer TLS, API Gateway
+  custom domain TLS, and Transfer Family security policies. PQ or hybrid PQ
+  passes, and the text says whether it also meets CNSA 2.0. CNSA 1.0 classical
+  (RSA 3072+, P-384+, TLS 1.3 only) fails at medium as an interim step. Weaker
+  keys and policies fail at high. The grading tables are in
+  `checks/pqc_grading.py`.
+- The scan job runs these checks in a second Prowler pass per account
+  (`prowler-pqc-<account>.*` in S3) and adds their findings to the main OCSF
+  report, so the job summary, triage and email include them. No new IAM
+  permissions: `SecurityAudit` already covers the reads.
+
 ## [1.2.0] - 2026-12-02
 
 Existing copies with `REPORT_EMAIL` set get a new `triage` job after
