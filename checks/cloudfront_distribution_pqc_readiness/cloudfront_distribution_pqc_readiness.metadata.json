@@ -27,7 +27,7 @@
     },
     "Recommendation": {
       "Text": "Use a custom certificate and set the security policy to `TLSv1.2_2021` or later; choose `TLSv1.3_2025` once every client supports TLS 1.3, so no viewer falls back to classical key exchange.",
-      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+      "Url": ""
     }
   },
   "Categories": [

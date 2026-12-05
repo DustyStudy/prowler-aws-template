@@ -28,7 +28,7 @@
     },
     "Recommendation": {
       "Text": "Create replacement keys with `ML_DSA_87` (signing) or `ML_KEM_1024` (key establishment), move callers to them, then schedule the classical keys for deletion. A key spec cannot be changed in place.",
-      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+      "Url": ""
     }
   },
   "Categories": [

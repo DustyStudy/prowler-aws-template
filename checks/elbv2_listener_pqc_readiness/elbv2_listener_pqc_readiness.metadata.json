@@ -28,7 +28,7 @@
     },
     "Recommendation": {
       "Text": "Move each listener to a PQ policy such as `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09` (or `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` on ALB for CNSA 2.0), after checking that your clients negotiate it.",
-      "Url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+      "Url": ""
     }
   },
   "Categories": [

@@ -329,6 +329,8 @@ def test_metadata_follows_prowler_rules_and_cites_the_advisory(check_id):
     assert meta["Severity"] == "high"
     assert "NSA CSA PP-26-4956 §" in meta["Notes"]
     assert CSA_URL in meta["AdditionalURLs"]
+    # Prowler rejects a recommendation URL outside Prowler Hub and the scan step fails.
+    assert meta["Remediation"]["Recommendation"]["Url"] in ("", None) or meta["Remediation"]["Recommendation"]["Url"].startswith("https://hub.prowler.com/")
     if REAL_PROWLER:
         from prowler.lib.check.models import CheckMetadata
 
