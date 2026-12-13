@@ -3,6 +3,7 @@
 [![CI](https://github.com/DustyStudy/prowler-aws-template/actions/workflows/ci.yml/badge.svg)](https://github.com/DustyStudy/prowler-aws-template/actions/workflows/ci.yml)
 [![Security Scan](https://github.com/DustyStudy/prowler-aws-template/actions/workflows/security-scan.yml/badge.svg)](https://github.com/DustyStudy/prowler-aws-template/actions/workflows/security-scan.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/DustyStudy/prowler-aws-template/badge)](https://scorecard.dev/viewer/?uri=github.com/DustyStudy/prowler-aws-template)
 
 Low-cost, org-wide [Prowler](https://github.com/prowler-cloud/prowler) scanning for AWS.
 Prowler runs **weekly in GitHub Actions** (no always-on AWS compute), assumes a read-only
