@@ -25,9 +25,9 @@ env:
   SCAN_ROLE_NAME: ProwlerScan
   AWS_PARTITION: ${{ vars.AWS_PARTITION || 'aws' }} # aws-us-gov in GovCloud
   RUNNER_ROLE_ARN: arn:${{ vars.AWS_PARTITION || 'aws' }}:iam::${{ vars.SCANNER_ACCOUNT_ID }}:role/prowler-gha-runner
-  # FIPS endpoints for every AWS call in GovCloud (AWS CLI, boto3 under Prowler, configure-aws-credentials).
-  # 'false', not empty, outside GovCloud: the JS SDK in configure-aws-credentials rejects other values.
-  AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
+  # AWS_USE_FIPS_ENDPOINT is set per step on this workflow's own AWS calls (true in GovCloud;
+  # 'false', not empty, elsewhere because the JS SDK in configure-aws-credentials rejects other values).
+  # The Prowler steps go without it: see the comment on Run Prowler.
 
 jobs:
   discover:
@@ -49,10 +49,10 @@ jobs:
       # multi-tenant domains, so this narrows where a compromised dependency could
       # send this job's AWS credentials but does not rule it out. If a step fails
       # on a blocked call, the harden-runner log names the endpoint to add.
-      # *.amazonaws.com also covers the GovCloud FIPS hostnames these jobs reach with
-      # AWS_USE_FIPS_ENDPOINT=true (sts-fips.us-gov-west-1.amazonaws.com,
-      # s3-fips.us-gov-west-1.amazonaws.com, email-fips.us-gov-west-1.amazonaws.com and
-      # Prowler's <service>-fips.<region>.amazonaws.com or <service>.<region>.amazonaws.com).
+      # *.amazonaws.com also covers the GovCloud hosts the FIPS-enabled steps reach:
+      # sts.us-gov-west-1.amazonaws.com and organizations.us-gov-west-1.amazonaws.com
+      # (already FIPS in GovCloud), s3-fips.us-gov-west-1.amazonaws.com and
+      # email-fips.us-gov-west-1.amazonaws.com, plus Prowler's standard endpoints.
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -64,12 +64,16 @@ jobs:
             *.amazonaws.com:443
 
       - name: Assume runner role
+        env:
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Assume management ProwlerScan role (can list org accounts)
+        env:
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:${{ env.AWS_PARTITION }}:iam::${{ vars.MANAGEMENT_ACCOUNT_ID }}:role/${{ env.SCAN_ROLE_NAME }}
@@ -82,6 +86,7 @@ jobs:
         id: list
         env:
           INPUT_ACCOUNTS: ${{ inputs.accounts }}
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         run: |
           set -euo pipefail
           org=$(aws organizations list-accounts --output json)
@@ -147,12 +152,15 @@ jobs:
       # Prowler assumes ProwlerScan in the target account itself and refreshes
       # those chained credentials, so the runner session must outlive the scan.
       - name: Assume runner role
+        env:
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
           role-duration-seconds: 14400
           aws-region: ${{ env.AWS_REGION }}
 
+      # No AWS_USE_FIPS_ENDPOINT: Prowler's boto3 would build -fips hosts that don't exist for some GovCloud services, so it uses the standard endpoints.
       - name: Run Prowler
         run: |
           set -euo pipefail
@@ -180,6 +188,7 @@ jobs:
       # default execution and with it the compliance/ CSVs. Its findings are
       # appended to the main OCSF file so the summary, triage and email count them;
       # its own HTML/CSV go to S3 as prowler-pqc-<account>.{html,csv}.
+      # No AWS_USE_FIPS_ENDPOINT, for the same reason as Run Prowler.
       - name: Run PQC readiness checks
         env:
           PYTHONPATH: ${{ github.workspace }}/checks # pqc_grading.py; Prowler copies only the check folders
@@ -218,6 +227,8 @@ jobs:
 
       - name: Upload reports to S3
         if: always()
+        env:
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         run: |
           if [[ -d output ]]; then
             aws s3 cp output "s3://${REPORTS_BUCKET}/reports/${RUN_DATE}/${ACCOUNT_ID}/" --recursive --only-show-errors
@@ -390,6 +401,8 @@ jobs:
           path: triage
 
       - name: Assume runner role
+        env:
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
@@ -398,6 +411,7 @@ jobs:
       - name: Send email
         env:
           REPORT_EMAIL: ${{ vars.REPORT_EMAIL }}
+          AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
           REPORT_FROM_EMAIL: ${{ vars.REPORT_FROM_EMAIL }}
           REPORTS_BUCKET: ${{ vars.REPORTS_BUCKET }}
           ACCOUNTS: ${{ needs.discover.outputs.accounts }}
