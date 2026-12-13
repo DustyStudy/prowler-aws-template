@@ -30,6 +30,15 @@ Mute the ones you accept with `config/mutelist.yaml`.
   report, so the job summary, triage and email include them. No new IAM
   permissions: `SecurityAudit` already covers the reads.
 
+### Security
+
+- Recompiled `requirements/prowler.txt` so it applies the patched versions
+  already in `requirements/prowler-overrides.txt`: pymongo 4.15.1 to 4.18.3
+  and h2 4.3.0 to 4.4.1. This clears the open Dependabot advisories (pymongo
+  heap out-of-bounds write, connection-string host injection and BSON
+  out-of-bounds read; h2 duplicate Host header). The AWS scan does not use
+  either package.
+
 ## [1.2.0] - 2026-12-02
 
 Existing copies with `REPORT_EMAIL` set get a new `triage` job after
