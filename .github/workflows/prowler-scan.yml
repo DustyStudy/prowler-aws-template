@@ -25,6 +25,9 @@ env:
   SCAN_ROLE_NAME: ProwlerScan
   AWS_PARTITION: ${{ vars.AWS_PARTITION || 'aws' }} # aws-us-gov in GovCloud
   RUNNER_ROLE_ARN: arn:${{ vars.AWS_PARTITION || 'aws' }}:iam::${{ vars.SCANNER_ACCOUNT_ID }}:role/prowler-gha-runner
+  # FIPS endpoints for every AWS call in GovCloud (AWS CLI, boto3 under Prowler, configure-aws-credentials).
+  # 'false', not empty, outside GovCloud: the JS SDK in configure-aws-credentials rejects other values.
+  AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
 
 jobs:
   discover:
@@ -46,6 +49,10 @@ jobs:
       # multi-tenant domains, so this narrows where a compromised dependency could
       # send this job's AWS credentials but does not rule it out. If a step fails
       # on a blocked call, the harden-runner log names the endpoint to add.
+      # *.amazonaws.com also covers the GovCloud FIPS hostnames these jobs reach with
+      # AWS_USE_FIPS_ENDPOINT=true (sts-fips.us-gov-west-1.amazonaws.com,
+      # s3-fips.us-gov-west-1.amazonaws.com, email-fips.us-gov-west-1.amazonaws.com and
+      # Prowler's <service>-fips.<region>.amazonaws.com or <service>.<region>.amazonaws.com).
       - name: Harden runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:

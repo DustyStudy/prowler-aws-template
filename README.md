@@ -283,7 +283,7 @@ aws s3 cp s3://prowler-reports-<id>/reports/<date>/<account>/prowler-<account>.h
 |---|---|
 | More regions | `gh variable set SCAN_REGIONS --body "us-east-1 us-west-2"` (space-separated; default `us-east-1`) |
 | Different schedule | `cron` in the workflow |
-| GovCloud partition | Repository variables: `AWS_PARTITION=aws-us-gov`, `AWS_REGION=us-gov-west-1`, `SCAN_REGIONS="us-gov-west-1 us-gov-east-1"`. Terraform: add `region = "us-gov-west-1"` to each `backend.hcl`, pass `-var region=us-gov-west-1` to every stack, and set `AWS_USE_FIPS_ENDPOINT=true` in the shell that runs it. Not yet tested live in GovCloud (see [docs/PROOF.md](docs/PROOF.md)) |
+| GovCloud partition | Repository variables: `AWS_PARTITION=aws-us-gov`, `AWS_REGION=us-gov-west-1`, `SCAN_REGIONS="us-gov-west-1 us-gov-east-1"`. Terraform: add `region = "us-gov-west-1"` to each `backend.hcl`, pass `-var region=us-gov-west-1` to every stack, and set `AWS_USE_FIPS_ENDPOINT=true` in the shell that runs it. The workflow sets `AWS_USE_FIPS_ENDPOINT=true` itself when `AWS_PARTITION=aws-us-gov`, so discover, scan and email use FIPS endpoints. Not yet tested live in GovCloud (see [docs/PROOF.md](docs/PROOF.md)) |
 | Upgrade Prowler | The version in `requirements/prowler.in`, then recompile `requirements/prowler.txt` (command in that file); review the [release notes](https://github.com/prowler-cloud/prowler/releases). Also re-sync `terraform/org-roles/templates/prowler-scan-role.yaml` with upstream `permissions/prowler-additions-policy.json` |
 | Keep reports longer or shorter | `report_retention_days` in `scanner` |
 | Scan only some OUs | `target_ou_ids` in `org-roles` |
@@ -349,6 +349,22 @@ scan_workflow_path    = ".github/workflows/prowler-scan.yml" # after step 3's su
   [Production hardening](#production-hardening)).
 - Protect `main` with branch protection. Anyone who can push to it can change the workflow.
 - Third-party actions are pinned to commit SHAs. Dependabot opens PRs to update them.
+
+### Accepted risk: ProwlerScan can read some data
+
+`terraform/org-roles/templates/prowler-scan-role.yaml` copies upstream Prowler's
+`permissions/prowler-additions-policy.json`, which includes grants that read data, not
+only configuration:
+
+- `lambda:GetFunction*`: function code and environment variables
+- `logs:FilterLogEvents`: CloudWatch Logs events
+- `ecr:BatchGetImage` and `ecr:GetDownloadUrlForLayer`: container image layers
+
+These are kept on purpose because Prowler's checks call them, for example
+`awslambda_function_no_secrets_in_code`, `awslambda_function_no_secrets_in_variables` and
+`cloudwatch_log_group_no_secrets_in_logs`, plus its ECR image inspection; without them
+those checks fail or report errors. The cost is that the runner role, through `ProwlerScan`, can read that data in
+every scanned account, so protect `main` and the runner role's trust policy accordingly.
 
 ## Limits
 
