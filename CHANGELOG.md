@@ -29,9 +29,27 @@ Mute the ones you accept with `config/mutelist.yaml`.
   (`prowler-pqc-<account>.*` in S3) and adds their findings to the main OCSF
   report, so the job summary, triage and email include them. No new IAM
   permissions: `SecurityAudit` already covers the reads.
+- OpenSSF Scorecard workflow (`.github/workflows/scorecard.yml`) and a
+  Scorecard badge in the README. It runs weekly, on pushes to `main` and on
+  demand, and publishes its results to the public Scorecard API, not to code
+  scanning.
+
+### Changed
+
+- In GovCloud (`AWS_PARTITION=aws-us-gov`), the workflow sets
+  `AWS_USE_FIPS_ENDPOINT=true` on its own AWS calls: credentials,
+  Organizations, the S3 upload and the SES email. The Prowler scan steps keep
+  the standard endpoints, because Prowler's boto3 would build `-fips` hosts
+  that don't exist for some GovCloud services. Not yet tested live in
+  GovCloud.
 
 ### Security
 
+- Documented in the README ("Accepted risk: ProwlerScan can read some data")
+  that the `ProwlerScan` role can read Lambda code and environment variables,
+  CloudWatch Logs events and ECR image layers in every scanned account, why
+  Prowler's checks need those grants, and that `main` and the runner role's
+  trust policy must be protected accordingly.
 - Recompiled `requirements/prowler.txt` so it applies the patched versions
   already in `requirements/prowler-overrides.txt`: pymongo 4.15.1 to 4.18.3
   and h2 4.3.0 to 4.4.1. This clears the open Dependabot advisories (pymongo
