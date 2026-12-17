@@ -9,6 +9,8 @@ Low-cost, org-wide [Prowler](https://github.com/prowler-cloud/prowler) scanning 
 Prowler runs **weekly in GitHub Actions** (no always-on AWS compute), assumes a read-only
 role in every account of the AWS Organization, and writes HTML/CSV/OCSF reports to S3.
 
+When email is enabled, optional triage lists the newly failed findings by check. With a TypeSafe API key, [Jev ranks the checks](#new-findings-ranked-by-jev-optional) by exposure, and with an Anthropic API key, [Claude gives the top 10 new checks](#verdicts-and-fixes-from-claude-optional) a verdict, a reason and a fix. In an [evaluation on 56 synthetic findings](docs/TRIAGE_EVAL.md), including prompt injections planted in finding text, Claude made no dangerous dismissals and obeyed no injections. Its suggested fixes still need review, and its verdicts on real findings have not been scored yet.
+
 Expected AWS cost is **well under $1/month** under the [documented cost assumptions](docs/COST.md). The [reference deployment](docs/PROOF.md) scanned a four-account organization.
 
 The template uses your AWS account IDs, report bucket, and GitHub deployment configuration.
