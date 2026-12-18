@@ -35,7 +35,7 @@ Mute the ones you accept with `config/mutelist.yaml`.
   scanning.
 - `scripts/check.sh` runs the checks that define done: pytest (`python`) and,
   per stack, `terraform fmt`, `init -backend=false`, `validate` and the
-  plan-only `terraform test` (`bootstrap`, `scanner`, `org-roles`). No
+  plan-only `terraform test`, which is required for `scanner` and fails if its tests are missing (`bootstrap`, `scanner`, `org-roles`). No
   argument runs everything in under a minute. The required CI jobs now call
   it, with the same job names.
 - A Claude Code Stop hook (`.claude/hooks/on-stop.sh`, wired in

@@ -20,10 +20,12 @@ Report as Important, with the file and line that shows it:
   Setting `AWS_USE_FIPS_ENDPOINT` workflow-wide is Important too: Prowler's botocore
   builds `-fips` hosts that don't exist for some GovCloud services, so the scan steps
   must keep the standard endpoints.
-- **Findings or account IDs leaking into public output.** Job summaries, logs,
-  artifacts, PR comments, README examples, test fixtures with real IDs, or the records
-  sent to Jev and Claude without masking (resource names, ARNs, 12-digit account IDs).
-  The repo is public; copies may be too.
+- **Findings or account IDs leaking into new public output.** The scan workflow
+  already puts account IDs and severity counts in its job names, summaries, logs and
+  one-day artifacts; that is documented and accepted (copies should be private).
+  Important is anything beyond that: finding details in summaries or logs, PR
+  comments, README examples or test fixtures with real IDs, or the records sent to
+  Jev and Claude without masking (resource names, ARNs, 12-digit account IDs).
 - **Unpinned versions.** An action not pinned to a full commit SHA, Prowler or any
   Python package installed outside the hash-pinned `requirements/*.txt`
   (`--require-hashes`), or a lock regenerated without the overrides file.
