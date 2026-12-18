@@ -1,1 +1,25 @@
 * @DustyStudy
+
+# Risky paths, listed so a review knows where to look. Solo repo: code-owner review
+# is not required by the ruleset (the owner can't approve their own PR).
+
+# Workflows: OIDC role assumption, harden-runner egress, pins, required CI jobs
+/.github/ @DustyStudy
+# Claude Code settings, Stop hook and the checks that define done
+/.claude/ @DustyStudy
+/scripts/check.sh @DustyStudy
+/REVIEW.md @DustyStudy
+
+# IAM: runner role trust and permissions, the ProwlerScan role in every account
+/terraform/ @DustyStudy
+
+# Hash-pinned dependency locks (Prowler runs while holding AWS credentials)
+/requirements/ @DustyStudy
+
+# Scripts that run with credentials or API keys: SES email, Jev and Claude triage
+/scripts/send_report_email.py @DustyStudy
+/scripts/triage_findings.py @DustyStudy
+
+# Custom checks that run inside the credentialed Prowler pass, and their tests
+/checks/ @DustyStudy
+/tests/ @DustyStudy
