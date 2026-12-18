@@ -33,6 +33,22 @@ Mute the ones you accept with `config/mutelist.yaml`.
   Scorecard badge in the README. It runs weekly, on pushes to `main` and on
   demand, and publishes its results to the public Scorecard API, not to code
   scanning.
+- `scripts/check.sh` runs the checks that define done: pytest (`python`) and,
+  per stack, `terraform fmt`, `init -backend=false`, `validate` and the
+  plan-only `terraform test` (`bootstrap`, `scanner`, `org-roles`). No
+  argument runs everything in under a minute. The required CI jobs now call
+  it, with the same job names.
+- A Claude Code Stop hook (`.claude/hooks/on-stop.sh`, wired in
+  `.claude/settings.json`) runs `scripts/check.sh` before Claude ends a turn
+  in a cloud session and sends it back to work on failure, giving up after 3
+  tries. It does nothing in local sessions.
+- `REVIEW.md` for Claude Code Review and `/code-review`: what counts as
+  Important in this repo, what broke before, and a cap of 5 nits.
+- `.github/CODEOWNERS` lists the risky paths: workflows, Claude settings,
+  Terraform IAM, dependency locks, the credentialed scripts and the checks.
+- `.claude/settings.json` denies Claude's Edit tool on the hook, the
+  settings files and `scripts/check.sh`. This is a guardrail only: Bash or
+  Python can still write those files, so the required CI jobs are the gate.
 
 ### Changed
 
