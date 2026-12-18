@@ -59,6 +59,12 @@ Mute the ones you accept with `config/mutelist.yaml`.
   that don't exist for some GovCloud services. Not yet tested live in
   GovCloud.
 
+### Fixed
+
+- `scripts/check.sh` now fails when the scanner stack's `terraform test` runs
+  zero tests (for example a test file with no `run` blocks), not only when the
+  tests directory is missing.
+
 ### Security
 
 - Documented in the README ("Accepted risk: ProwlerScan can read some data")
