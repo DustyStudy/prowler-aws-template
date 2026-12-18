@@ -31,7 +31,10 @@ stack() { # name [test]: fmt, init without a backend, validate, and optionally t
     if [ "${2:-}" = test ]; then
       # Required, not skipped when missing: deleting the tests must fail the check.
       compgen -G "${dir}/tests/*.tftest.hcl" >/dev/null || { echo "no tests in ${dir}/tests"; return 1; }
-      terraform -chdir="${dir}" test -no-color
+      local out
+      out=$(terraform -chdir="${dir}" test -no-color 2>&1) || { echo "${out}"; return 1; }
+      # A test file with no run blocks passes with "0 passed"; that must fail too.
+      grep -Eq 'Success! [1-9][0-9]* passed' <<<"${out}" || { echo "${out}"; echo "no terraform tests ran in ${dir}"; return 1; }
     fi
 }
 
