@@ -35,21 +35,11 @@ jobs:
         with:
           terraform_version: "1.15.9"
 
-      - name: fmt
-        run: terraform fmt -check -recursive
-        working-directory: terraform/${{ matrix.stack }}
-
-      - name: validate
-        working-directory: terraform/${{ matrix.stack }}
-        run: |
-          terraform init -backend=false -input=false
-          terraform validate
-
-      # Plan-only; the test file uses dummy credentials, so no AWS access.
-      - name: test
-        if: hashFiles(format('terraform/{0}/tests/*.tftest.hcl', matrix.stack)) != ''
-        working-directory: terraform/${{ matrix.stack }}
-        run: terraform test
+      # fmt, validate, and the plan-only terraform test (dummy credentials, no AWS access).
+      - name: fmt, validate and test
+        env:
+          STACK: ${{ matrix.stack }}
+        run: bash scripts/check.sh "$STACK"
 
   python:
     name: Python (report email)
@@ -69,7 +59,8 @@ jobs:
         with:
           python-version-file: .python-version
 
+      - name: Install test tools
+        run: pip install --quiet --require-hashes -r requirements/dev.txt
+
       - name: pytest
-        run: |
-          pip install --quiet --require-hashes -r requirements/dev.txt
-          python -m pytest tests -q
+        run: bash scripts/check.sh python
