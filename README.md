@@ -17,6 +17,46 @@ The template uses your AWS account IDs, report bucket, and GitHub deployment con
 You supply those at setup time, and they stay in gitignored files (`terraform.tfvars`,
 `backend.hcl`) and in GitHub repository variables.
 
+## How it works
+
+A 106-second film (narrated):
+
+https://github.com/user-attachments/assets/23fdb459-8bd6-427a-8097-52dab04e3f95
+
+<details>
+<summary>Transcript</summary>
+
+Somewhere in your AWS accounts, one setting just changed. A storage bucket is open to the internet. Who would notice?
+And a scanner that never stops is a bill that never stops.
+
+This is a template that scans your whole AWS organization, using Prowler, the open-source scanner. Once a week, it wakes
+up in GitHub Actions, checks every account, and goes away. No scanning servers left running.
+
+It stores no AWS keys. Each run gets short-lived access, then uses a read-only role in each account. Add a new account,
+and the role is put there automatically.
+
+The reports land in your own S3 bucket. Turn on email, and you get a summary too.
+
+But a scan can find hundreds of problems. And most of them, you've seen before. With email on, each scan is compared
+with the last one. And what's new is listed on its own.
+
+Add a key for Jev, and the new checks are ranked by how directly an attacker could use them. Add a key for Claude, and
+up to ten of them get a verdict, a reason, and a suggested fix.
+
+It has scanned a real organization. Four accounts, in about six minutes. And the expected AWS cost? Well under one
+dollar a month.
+
+It finds problems, and explains them. It doesn't fix anything. And the AI's suggestions still need a person's review.
+
+Free, and open source. Use this template. And see what's new.
+
+The film shows release v1.2.0. The findings, counts and email are synthetic data run through the template's own scripts,
+and the Jev scores and the Claude reply are simulated. Both services are optional; with a key set, they get partly
+masked finding text. The 6 min 9 s run covered [four accounts](docs/PROOF.md). The cost is an estimate for 10 accounts,
+one region and weekly scans, and leaves out GitHub Actions minutes and AI services ([assumptions](docs/COST.md)).
+
+</details>
+
 ```
 GitHub Actions (weekly cron / manual)
    │  OIDC (no stored AWS keys)
