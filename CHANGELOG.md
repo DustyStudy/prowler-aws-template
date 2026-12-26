@@ -52,6 +52,9 @@ Mute the ones you accept with `config/mutelist.yaml`.
 
 ### Changed
 
+- The README is now a short product page. The setup steps, configuration,
+  email and triage options, post-quantum checks and security notes moved to
+  `docs/`, unchanged in substance.
 - In GovCloud (`AWS_PARTITION=aws-us-gov`), the workflow sets
   `AWS_USE_FIPS_ENDPOINT=true` on its own AWS calls: credentials,
   Organizations, the S3 upload and the SES email. The Prowler scan steps keep
@@ -67,7 +70,7 @@ Mute the ones you accept with `config/mutelist.yaml`.
 
 ### Security
 
-- Documented in the README ("Accepted risk: ProwlerScan can read some data")
+- Documented in the README and `docs/SECURITY_MODEL.md` ("Accepted risk: ProwlerScan can read some data")
   that the `ProwlerScan` role can read Lambda code and environment variables,
   CloudWatch Logs events and ECR image layers in every scanned account, why
   Prowler's checks need those grants, and that `main` and the runner role's

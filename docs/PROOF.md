@@ -42,7 +42,7 @@ What the run shows about each control in the workflow:
 | Blocked egress | harden-runner ran with `egress-policy: block` in all six jobs. Checkout, the hash-checked install from PyPI, every AWS call, the S3 upload and the SES send all completed inside the allowlist, so the list in the workflow is complete for Prowler 5.43.0. |
 | Hash-pinned install | `pip install --require-hashes -r requirements/prowler.txt` succeeded on the runner in all four scan jobs. The OCSF output reports Prowler 5.43.0. |
 | Mutelist | 132 findings across the four accounts were written as `Suppressed` and left out of the job summaries and the email. |
-| Service control policies | The scans completed with the organization's SCPs in place, including a region restriction. The scan role is exempt, as described in the README. |
+| Service control policies | The scans completed with the organization's SCPs in place, including a region restriction. The scan role is exempt, as described in [Service control policies](CONFIGURATION.md#service-control-policies). |
 
 The OCSF files hold 1,474 check results (pass and fail) across the four
 accounts. The email subject line matched the severity counts in those files.
@@ -59,7 +59,7 @@ The run used about 21 runner-minutes. AWS charges were S3 storage for
   this run was in the commercial partition only.
 - **The scheduled trigger on this exact commit.** The run was started by
   hand. The weekly schedule has fired on earlier versions of the workflow.
-- **A fresh setup from the README.** The three Terraform stacks were
+- **A fresh setup from the [setup guide](SETUP.md).** The three Terraform stacks were
   applied when the private copy was created, not as part of this run.
 - **Large organizations.** Four accounts ran in parallel under the
   `max-parallel: 5` limit. Queueing beyond five accounts was not exercised.
@@ -95,3 +95,41 @@ Not covered by these runs:
 - **Access-log delivery.** S3 delivers server access logs with a delay of
   up to a few hours; none had arrived when this was written.
 - **GovCloud**: not exercised.
+
+## Offline tests and CI
+
+- `terraform/scanner/tests/` checks the [security model](SECURITY_MODEL.md) against the
+  rendered IAM policy JSON: the OIDC trust is pinned to `main` of one repo
+  by immutable ID and, when `scan_workflow_path` is set, to that workflow file, `sts:AssumeRole` is limited to your organization,
+  S3 writes are limited to `reports/`, and SES sending is limited to the
+  configured sender and recipient, and the reports bucket is versioned. The tests plan with dummy credentials, so they need
+  no AWS account (`terraform init -backend=false && terraform test`; the
+  test file needs Terraform 1.11 or later).
+- `tests/` covers the report email script: finding counts, muted
+  findings, missing or truncated reports, HTML escaping, and the attachment size limit
+  (`python -m pytest tests`). They also cover the triage script (which findings are new,
+  masking, planned-context matching, refused and short replies, the fix warning patterns)
+  and the eval's scoring, with Jev and Claude replaced by stubs: no network, no API key.
+  They also run each PQC check against stub service clients and check its metadata
+  against Prowler's rules (with Prowler installed, Prowler's own validator).
+- `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
+  weekly. Accepted Checkov findings are skipped inline with the reason.
+- `bash scripts/check.sh` runs the fast checks the required CI jobs run:
+  pytest, and `terraform fmt`, `validate` and `test` for each stack. Pass a
+  part to run one: `python`, `bootstrap`, `scanner` or `org-roles`. It needs
+  Python with `requirements/dev.txt` installed and Terraform 1.11 or later;
+  `terraform init` downloads the AWS provider, but nothing calls AWS. It
+  prints only failures and exits non-zero.
+- For Claude Code: a Stop hook runs `scripts/check.sh` before Claude ends a
+  turn in a cloud session (not locally), `.claude/settings.json` denies
+  Claude's Edit tool on the hook, the settings and `scripts/check.sh` (a
+  guardrail only; CI is the gate), and `REVIEW.md` guides code review.
+
+Latest results (v1.2.0 release, 2026-12-02): pytest 509 passed, `terraform test`
+9/9 and all three stacks validate, with Jev, Claude and SES stubbed and dummy AWS credentials.
+CI and the security scans (Checkov, Trivy, Gitleaks, zizmor, CodeQL) pass on the release PR.
+A live four-account scan with the same triage code passed end to end: the baseline came from
+the previous run on `main`, the new findings were ranked by Jev and advised by Claude, and the
+email was sent. The paths for unreadable reports and malformed baselines are covered by unit
+tests only. GovCloud is untested.
+Details: [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
