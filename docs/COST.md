@@ -20,7 +20,7 @@ These assumptions are illustrative: 10 accounts, us-east-1 only, weekly scans, a
 
 - **No Prowler App**: its UI, API, Postgres, and Valkey run all the time and would cost roughly $50–150/month.
 - **No NAT gateway, VPC, or containers in AWS**: the scan runs entirely in GitHub.
-- **SSE-S3 instead of a KMS key, no access logging (defaults)**: this saves about $1/month for the key plus request charges. For production, turn on `create_kms_key` and `enable_access_logging` (about $1/month more in total; see the README's Production hardening section).
+- **SSE-S3 instead of a KMS key, no access logging (defaults)**: this saves about $1/month for the key plus request charges. For production, turn on `create_kms_key` and `enable_access_logging` (about $1/month more in total; see [Production hardening](CONFIGURATION.md#production-hardening)).
 - **No Glacier transitions**: the reports are small. Glacier IR charges each object as at least 128 KB, and transitions carry per-request fees, so moving the reports would cost more than keeping them in S3 Standard.
 - **Security Hub integration off**: Security Hub charges for each finding it ingests. Enable it with `-S` only if you already pay for Security Hub.
 - **One region**: scan time, and therefore Actions minutes, grows with each region scanned.
