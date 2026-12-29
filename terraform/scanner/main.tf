@@ -61,7 +61,7 @@ data "aws_iam_policy_document" "runner_trust" {
     # A sub pinned to main matches every workflow file on main, including one
     # added by whoever can push there. scan_workflow_path pins the file too.
     # IAM can't read job_workflow_ref as its own condition key, so it goes in
-    # sub, and the repo's OIDC subject template must include it (see README).
+    # sub, and the repo's OIDC subject template must include it (see docs/SETUP.md).
     # Opt-in: a wrong path or template locks the scan out.
     condition {
       test     = "StringEquals"
