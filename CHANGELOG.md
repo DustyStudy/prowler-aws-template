@@ -33,11 +33,12 @@ Mute the ones you accept with `config/mutelist.yaml`.
   Scorecard badge in the README. It runs weekly, on pushes to `main` and on
   demand, and publishes its results to the public Scorecard API, not to code
   scanning.
-- `scripts/check.sh` runs the checks that define done: pytest (`python`) and,
-  per stack, `terraform fmt`, `init -backend=false`, `validate` and the
-  plan-only `terraform test`, which is required for `scanner` and fails if its tests are missing (`bootstrap`, `scanner`, `org-roles`). No
-  argument runs everything in under a minute. The required CI jobs now call
-  it, with the same job names.
+- `scripts/check.sh` runs the checks that define done: pytest (`python`);
+  `terraform fmt`, `init -backend=false` and `validate` for each stack
+  (`bootstrap`, `scanner`, `org-roles`); and the plan-only `terraform test`
+  for `scanner`, which fails if its tests are missing. No argument runs
+  everything in under a minute. The required CI jobs now call it, with the
+  same job names.
 - A Claude Code Stop hook (`.claude/hooks/on-stop.sh`, wired in
   `.claude/settings.json`) runs `scripts/check.sh` before Claude ends a turn
   in a cloud session and sends it back to work on failure, giving up after 3
@@ -67,6 +68,9 @@ Mute the ones you accept with `config/mutelist.yaml`.
 - `scripts/check.sh` now fails when the scanner stack's `terraform test` runs
   zero tests (for example a test file with no `run` blocks), not only when the
   tests directory is missing.
+- `docs/CONFIGURATION.md` no longer says `target_ou_ids` limits which accounts
+  are scanned. It only limits where the `ProwlerScan` role is deployed; use the
+  workflow's `accounts` input to scan some accounts.
 
 ### Security
 
