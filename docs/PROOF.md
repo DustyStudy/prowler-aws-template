@@ -115,11 +115,12 @@ Not covered by these runs:
 - `security-scan.yml` runs Gitleaks, Checkov and Trivy on every PR and
   weekly. Accepted Checkov findings are skipped inline with the reason.
 - `bash scripts/check.sh` runs the fast checks the required CI jobs run:
-  pytest, and `terraform fmt`, `validate` and `test` for each stack. Pass a
-  part to run one: `python`, `bootstrap`, `scanner` or `org-roles`. It needs
-  Python with `requirements/dev.txt` installed and Terraform 1.11 or later;
-  `terraform init` downloads the AWS provider, but nothing calls AWS. It
-  prints only failures and exits non-zero.
+  pytest, `terraform fmt` and `validate` for each stack, and `terraform test`
+  for `scanner`. Pass a part to run one: `python`, `bootstrap`, `scanner` or
+  `org-roles`. It needs Python with `requirements/dev.txt` installed and
+  Terraform 1.11 or later; `terraform init` downloads the AWS provider, but
+  nothing calls AWS. It prints only failures, and exits non-zero if any check
+  fails.
 - For Claude Code: a Stop hook runs `scripts/check.sh` before Claude ends a
   turn in a cloud session (not locally), `.claude/settings.json` denies
   Claude's Edit tool on the hook, the settings and `scripts/check.sh` (a
