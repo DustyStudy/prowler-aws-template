@@ -93,7 +93,7 @@ A third run on the same day covered the two remaining items:
 Not covered by these runs:
 
 - **Access-log delivery.** S3 delivers server access logs with a delay of
-  up to a few hours; none had arrived when this was written.
+  up to a few hours; none was observed during these runs.
 - **GovCloud**: not exercised.
 
 ## Offline tests and CI

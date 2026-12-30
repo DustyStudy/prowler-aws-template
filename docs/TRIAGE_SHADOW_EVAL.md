@@ -4,7 +4,7 @@
 
 `scripts/shadow_triage.py` prepares the data, runs the three orderings and scores them. It runs in shadow mode: nothing here changes what the weekly job sends or shows, and nothing in CI or the scan workflow runs it.
 
-**Status: labels pending.** No findings have been labelled and there are no results. The labelling needs a second person, who has not seen the AI's output, and no such reviewer has been found yet. A smaller [maintainer-scored pilot](#maintainer-scored-pilot) is being prepared in the meantime. The unit tests (`tests/test_shadow_triage.py`) use synthetic findings, labels and timings only; they check the redaction, the refusals and the arithmetic, not the AI.
+**Status: labels pending.** No findings have been labelled and there are no results. The labelling needs a second person who has not seen the AI's output. A smaller [maintainer-scored pilot](#maintainer-scored-pilot) is being prepared in the meantime. The unit tests (`tests/test_shadow_triage.py`) use synthetic findings, labels and timings only; they check the redaction, the refusals and the arithmetic, not the AI.
 
 ## What it compares
 
