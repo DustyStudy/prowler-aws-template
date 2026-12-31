@@ -7,13 +7,16 @@ Toward Post-Quantum" (2026-12-01). Section numbers below are the advisory's.
                          AES-256, SHA-384/512
   pq       PASS          post-quantum, hybrid PQ or quantum-resistant, but not
                          CNSA 2.0 (X25519MLKEM768, ML-DSA-44/65, HMAC-SHA-256)
-  interim  FAIL, medium  CNSA 1.0 classical: RSA 3072/4096, P-384/P-521, or a
-                         TLS 1.3-only policy [§2, Appendix Table II]
-  broken   FAIL, high    RSA 2048, P-256, secp256k1, SM2, EdDSA, TLS below 1.2,
-                         or TLS 1.2 with suites outside CNSA 1.0 [§1, §2]
-  None     MANUAL        an unknown KMS key spec, certificate algorithm or
-                         CloudFront policy, or listeners that could not be read.
-                         Unknown ELB, API Gateway and Transfer policies grade broken.
+  interim  FAIL, medium  CNSA 1.0 classical: RSA 3072/4096, P-384/P-521, MODP DH
+                         of 3072 bits or more, or a TLS 1.3-only policy
+                         [§2, Appendix Table II]
+  broken   FAIL, high    RSA 2048, P-256, secp256k1, SM2, EdDSA, IKE groups 2, 5,
+                         14, 19 and 22-24, TLS below 1.2, or TLS 1.2 with suites
+                         outside CNSA 1.0 [§1, §2]
+  None     MANUAL        an unknown KMS key spec, certificate algorithm, CloudFront
+                         policy or VPN DH group, or listeners or VPN connections
+                         that could not be read. Unknown ELB, API Gateway and
+                         Transfer policies grade broken.
 
 A TLS policy that offers hybrid ML-KEM grades pq even though it still offers
 classical groups to clients without PQ support; one that allows TLS 1.0 or 1.1
@@ -123,6 +126,32 @@ TRANSFER_PQ_POLICIES = {
     "TransferSecurityPolicy-FIPS-2025-03",
     "TransferSecurityPolicy-AS2Restricted-2025-07",
 }
+
+# Site-to-Site VPN, by IKE group number. NIST disallows 2, 5 and 22-24 for new keys:
+# https://csrc.nist.gov/projects/crypto-transitions/timelines
+# ML-KEM (35-37) is left out, so it grades None: the pinned botocore does not
+# return the additional key exchange rounds, where AWS adds ML-KEM to a tunnel.
+VPN_DH_GROUPS = {
+    2: "broken",  # MODP 1024
+    5: "broken",  # MODP 1536
+    14: "broken",  # MODP 2048; CNSA 1.0 starts at 3072
+    15: "interim",  # MODP 3072
+    16: "interim",  # MODP 4096
+    17: "interim",  # MODP 6144
+    18: "interim",  # MODP 8192
+    19: "broken",  # P-256
+    20: "interim",  # P-384
+    21: "interim",  # P-521
+    22: "broken",  # MODP 1024, FIPS 186-type parameters
+    23: "broken",  # MODP 2048, FIPS 186-type parameters
+    24: "broken",  # MODP 2048, FIPS 186-type parameters
+}
+
+# What a tunnel accepts, by IKE phase, when the API returns no group list:
+# https://aws.amazon.com/blogs/networking-and-content-delivery/new-site-to-site-vpn-connections-will-default-to-recommended-cryptography/
+# shortcut: connections created from 2027-03-01 default to group 20 only; if AWS
+# returns no list for those either, they grade broken until their groups are set.
+VPN_DEFAULT_DH_GROUPS = {1: [2, *range(14, 25)], 2: [2, 5, *range(14, 25)]}
 
 
 def cert_algorithm(name):

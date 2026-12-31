@@ -1,0 +1,42 @@
+{
+  "Provider": "aws",
+  "CheckID": "vpc_vpn_connection_pqc_readiness",
+  "CheckTitle": "Site-to-Site VPN tunnels accept no Diffie-Hellman group below CNSA 1.0",
+  "CheckType": [
+    "Software and Configuration Checks/AWS Security Best Practices"
+  ],
+  "ServiceName": "vpc",
+  "SubServiceName": "",
+  "ResourceIdTemplate": "",
+  "Severity": "high",
+  "ResourceType": "AwsEc2VpnConnection",
+  "ResourceGroup": "network",
+  "Description": "**Site-to-Site VPN connections** are graded by the weakest Diffie-Hellman group either tunnel accepts in IKE phase 1 or 2. Groups 2, 5, 14, 19 and 22-24 fail at high; 15-18, 20 and 21 are interim CNSA 1.0. A tunnel with no group list is graded on AWS's default for connections created before 2027-03-01, which includes 2 and 22-24. Additional key exchange rounds (ML-KEM) are not read.",
+  "Risk": "IKE picks a group both sides accept, so a tunnel that still accepts a deprecated group can negotiate it. An attacker who records that traffic can decrypt it after breaking the key exchange. A joint US government statement of 2026-12-30 names IKE groups 22, 23 and 24 among the most vulnerable, to be mitigated immediately.",
+  "RelatedUrl": "",
+  "AdditionalURLs": [
+    "https://www.cisa.gov/news-events/news/usg-follow-joint-statement-post-quantum-cryptography",
+    "https://csrc.nist.gov/projects/crypto-transitions/timelines",
+    "https://aws.amazon.com/blogs/networking-and-content-delivery/new-site-to-site-vpn-connections-will-default-to-recommended-cryptography/",
+    "https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html",
+    "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+  ],
+  "Remediation": {
+    "Code": {
+      "CLI": "aws ec2 modify-vpn-tunnel-options --vpn-connection-id <vpn-connection-id> --vpn-tunnel-outside-ip-address <tunnel-outside-ip> --tunnel-options '{\"Phase1DHGroupNumbers\":[{\"Value\":20}],\"Phase2DHGroupNumbers\":[{\"Value\":20}]}'",
+      "NativeIaC": "",
+      "Other": "",
+      "Terraform": "```hcl\nresource \"aws_vpn_connection\" \"<example_resource_name>\" {\n  customer_gateway_id = aws_customer_gateway.example.id\n  transit_gateway_id  = aws_ec2_transit_gateway.example.id\n  type                = \"ipsec.1\"\n\n  # FIX: accept only P-384 (CNSA 1.0, interim) in both phases of both tunnels\n  tunnel1_phase1_dh_group_numbers = [20]\n  tunnel1_phase2_dh_group_numbers = [20]\n  tunnel2_phase1_dh_group_numbers = [20]\n  tunnel2_phase2_dh_group_numbers = [20]\n}\n```"
+    },
+    "Recommendation": {
+      "Text": "Confirm the customer gateway device supports group 20, then limit both phases to it, one tunnel at a time: each change briefly takes that tunnel down. Group 20 is an interim step and still fails at medium. Add ML-KEM additional key exchange rounds where the device supports them; this check does not read those rounds, so confirm them by hand.",
+      "Url": ""
+    }
+  },
+  "Categories": [
+    "encryption"
+  ],
+  "DependsOn": [],
+  "RelatedTo": [],
+  "Notes": "Custom check. NSA CSA PP-26-4956 §1, §2, Appendix Table II. FAIL at medium: CNSA 1.0 classical, interim only: MODP of 3072 bits or more (15-18), P-384 (20), P-521 (21). FAIL at high: below CNSA 1.0 (2, 5, 14, 19, 22-24); NIST disallows 2, 5 and 22-24 for new keys. MANUAL: any other group number, including ML-KEM 35-37, or a region whose VPN connections could not be read. The check never passes a connection. Tables: checks/pqc_grading.py."
+}

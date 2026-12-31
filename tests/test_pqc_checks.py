@@ -320,6 +320,107 @@ def test_transfer_grades_security_policy():
     assert "for SFTP, FTP" in reports[7].status_extended
 
 
+def _tunnel(phase1=(20,), phase2=(20,)):
+    return {
+        "Phase1DHGroupNumbers": [{"Value": g} for g in phase1],
+        "Phase2DHGroupNumbers": [{"Value": g} for g in phase2],
+        "PreSharedKey": "do-not-report",
+    }
+
+
+def _vpn(name, *tunnels, state="available"):
+    options = {"TunnelOptions": list(tunnels)}
+    return {"VpnConnectionId": name, "State": state, "Options": options, "CustomerGatewayConfiguration": "do-not-report"}
+
+
+def _vpc_client(*regions, audit_resources=()):
+    """regions: (name, response), where response is a list of connections or an exception to raise."""
+
+    def client(region, response):
+        def describe_vpn_connections():
+            if isinstance(response, Exception):
+                raise response
+            return {"VpnConnections": response}
+
+        return types.SimpleNamespace(region=region, describe_vpn_connections=describe_vpn_connections)
+
+    return types.SimpleNamespace(
+        regional_clients={region: client(region, response) for region, response in regions},
+        audited_partition="aws-us-gov",
+        audited_account="111111111111",
+        audit_resources=list(audit_resources),
+        get_unknown_arn=lambda kind, region: f"arn:aws-us-gov:ec2:{region}:111111111111:{kind}/unknown",
+    )
+
+
+def _run_vpn(*connections):
+    return run_check("vpc_vpn_connection_pqc_readiness", "vpc_client", _vpc_client(("us-gov-west-1", list(connections))))
+
+
+@pytest.mark.parametrize(
+    "group, expected",
+    [(g, FAIL) for g in (2, 5, 14, 19, 22, 23, 24)]
+    + [(g, WARN) for g in (15, 16, 17, 18, 20, 21)]
+    # ML-KEM and numbers AWS may add later must not pass.
+    + [(g, MANUAL) for g in (35, 36, 37, 99, None)],
+)
+def test_vpn_grades_each_dh_group(group, expected):
+    tunnel = _tunnel([group], [group])
+    assert outcomes(_run_vpn(_vpn("vpn-1", tunnel, tunnel))) == [expected]
+
+
+def test_vpn_grades_the_weakest_group_of_both_tunnels_and_phases():
+    reports = _run_vpn(
+        _vpn("one-bad-tunnel", _tunnel(), _tunnel(phase1=[20, 24])),
+        _vpn("phase2-only", _tunnel(phase2=[5]), _tunnel()),
+        _vpn("unknown-and-interim", _tunnel(phase1=[20, 36]), _tunnel()),
+        _vpn("unknown-and-broken", _tunnel(phase1=[36, 2]), _tunnel()),
+    )
+    assert outcomes(reports) == [FAIL, FAIL, MANUAL, FAIL]
+    assert "tunnel 2 phase 1: 20, 24" in reports[0].status_extended
+    assert "tunnel 1 phase 2: 5" in reports[1].status_extended
+
+
+def test_vpn_without_a_group_list_grades_the_aws_default():
+    no_phase2 = {"Phase1DHGroupNumbers": [{"Value": 20}]}
+    reports = _run_vpn(
+        _vpn("empty-lists", _tunnel([], []), _tunnel([], [])),
+        _vpn("one-unrestricted-phase", _tunnel(), no_phase2),
+        _vpn("one-tunnel-returned", _tunnel()),
+        _vpn("no-tunnel-options"),
+        {"VpnConnectionId": "no-options", "State": "available"},
+        {"VpnConnectionId": "null-options", "State": "pending", "Options": None},
+    )
+    assert outcomes(reports) == [FAIL] * 6
+    assert "tunnel 2 phase 2: AWS default, which includes 2, 22, 23 and 24" in reports[1].status_extended
+    for groups in pqc_grading.VPN_DEFAULT_DH_GROUPS.values():
+        assert {2, 22, 23, 24} <= set(groups)
+
+
+def test_vpn_skips_deleted_connections_and_resources_out_of_scope():
+    assert _run_vpn(_vpn("a", _tunnel([2]), state="deleted"), _vpn("b", _tunnel([2]), state="deleting")) == []
+
+    arn = "arn:aws-us-gov:ec2:us-gov-west-1:111111111111:vpn-connection/{}"
+    client = _vpc_client(("us-gov-west-1", [_vpn("in"), _vpn("out")]), audit_resources=[arn.format("in")])
+    (report,) = run_check("vpc_vpn_connection_pqc_readiness", "vpc_client", client)
+    if REAL_PROWLER:
+        assert (report.resource_id, report.resource_arn, report.region) == ("in", arn.format("in"), "us-gov-west-1")
+    else:
+        assert report.resource.arn == arn.format("in")
+
+
+def test_vpn_region_that_cannot_be_read_is_manual_and_does_not_hide_the_others():
+    client = _vpc_client(("us-gov-east-1", PermissionError("denied")), ("us-gov-west-1", [_vpn("vpn-1")]))
+    reports = run_check("vpc_vpn_connection_pqc_readiness", "vpc_client", client)
+    assert outcomes(reports) == [MANUAL, FAIL]
+    assert "us-gov-east-1 could not be read (PermissionError)" in reports[0].status_extended
+
+
+def test_vpn_report_leaves_out_the_pre_shared_keys():
+    (report,) = _run_vpn(_vpn("vpn-1", _tunnel(), _tunnel()))
+    assert "do-not-report" not in repr(vars(report))
+
+
 def test_worst_orders_grades():
     assert pqc_grading.worst(["cnsa2", "pq", "interim"]) == "interim"
     assert pqc_grading.worst(["pq", None]) is None
