@@ -68,6 +68,6 @@ Prowler's default run and with it the `compliance/` CSVs. The second pass writes
 `prowler-pqc-<account>.{csv,html}` next to the main report in S3, and its OCSF
 findings are appended to `prowler-<account>.ocsf.json` (not kept separately, so nothing counts them twice), so the job summary, triage and
 email count them. The emailed HTML report is the main pass only. The extra pass needs
-no new permissions (`SecurityAudit` covers the reads) and takes a few minutes per account.
+no new permissions (`SecurityAudit` covers the reads) and took 20 to 28 seconds per account in the [v1.3.0 live run](PROOF.md#v130-release-candidate-2026-12-30).
 `checks/pqc_grading.py` is not a check: the workflow puts `checks/` on `PYTHONPATH`
 so the checks can import it. When AWS adds a policy or key spec, add it there.

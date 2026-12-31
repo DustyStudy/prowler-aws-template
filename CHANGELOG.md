@@ -9,6 +9,8 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-30
+
 The first scan after updating reports a new FAIL for every classical key,
 certificate, TLS policy and Site-to-Site VPN connection in scope (RSA 2048 ACM
 certificates, most load balancer listeners, VPN tunnels on AWS's default
@@ -37,7 +39,8 @@ Mute the ones you accept with `config/mutelist.yaml`.
 - The scan job runs these checks in a second Prowler pass per account
   (`prowler-pqc-<account>.*` in S3) and adds their findings to the main OCSF
   report, so the job summary, triage and email include them. No new IAM
-  permissions: `SecurityAudit` already covers the reads.
+  permissions: `SecurityAudit` already covers the reads. When the pass adds no
+  findings for an account, the run shows a notice.
 - OpenSSF Scorecard workflow (`.github/workflows/scorecard.yml`) and a
   Scorecard badge in the README. It runs weekly, on pushes to `main` and on
   demand, and publishes its results to the public Scorecard API, not to code
@@ -272,7 +275,8 @@ were published under Apache 2.0.
 - The state bucket denies non-HTTPS access.
 - The report email finds reports when a single artifact is downloaded.
 
-[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/DustyStudy/prowler-aws-template/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/DustyStudy/prowler-aws-template/releases/tag/v1.0.0

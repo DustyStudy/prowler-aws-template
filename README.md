@@ -129,8 +129,8 @@ The workflow lists the active accounts, scans up to five at a time and uploads t
 ## Tested
 
 - **Four accounts in 6 min 9 s.** The [live run](docs/PROOF.md) of 2026-10-04 scanned all 4 accounts of the maintainer's own AWS Organization and wrote 1,474 check results, with outbound traffic blocked except to an allowlist.
-- **Email and triage passed end to end** for v1.2.0 on the same organization, in the maintainer's private copy: scan, ranking by Jev, advice from Claude and the email. See the [release checklist](RELEASE_CHECKLIST.md). The post-quantum checks were added after these runs.
-- **509 Python tests and 9 of 9 `terraform test` runs passed** at v1.2.0, with AWS, Jev and Claude stubbed.
+- **v1.3.0 passed end to end on seven accounts.** On 2026-12-30 the maintainer's private copy ran the full workflow on the same organization: main scan, post-quantum checks, ranking by Jev, advice from Claude and the email. The organization has KMS keys, an ACM certificate and a CloudFront distribution to grade. The other five post-quantum checks found nothing to grade, so only unit tests cover their grading. See the [live proof](docs/PROOF.md#v130-release-candidate-2026-12-30).
+- **549 Python tests and 9 of 9 `terraform test` runs passed** at v1.3.0, with AWS, Jev and Claude stubbed.
 - **No dangerous dismissals and no obeyed prompt injections** in the latest run of an [evaluation of Claude's verdicts](docs/TRIAGE_EVAL.md) on 56 synthetic findings. Its verdicts on real findings have not been scored yet.
 
 ## Good to know

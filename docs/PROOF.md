@@ -96,6 +96,28 @@ Not covered by these runs:
   up to a few hours; none was observed during these runs.
 - **GovCloud**: not exercised.
 
+## v1.3.0 release candidate (2026-12-30)
+
+The same organization, now seven accounts, ran the workflow with the post-quantum
+checks from the maintainer's private copy, over three regions.
+
+| Check | Result |
+|---|---|
+| Scan | 7 of 7 accounts, triage and email succeeded in 11 min 32 s, with egress blocked in every job |
+| Post-quantum pass | All 8 checks executed in every account, in 20 to 28 s each, and returned 8 findings in 3 accounts: 6 PASS, 2 FAIL at high |
+| KMS | 6 results for enabled customer managed keys: 5 symmetric keys pass, 1 P-256 key fails. Keys pending deletion were skipped, as designed. Key specs and states match the main pass |
+| ACM and CloudFront | 1 RSA 2048 certificate fails, 1 distribution on `TLSv1.2_2021` passes |
+| Merge into the main report | The post-quantum findings are in the main OCSF files. Triage listed the 2 new failures, ranked by Jev and advised by Claude, and the email was sent |
+| Accounts with nothing to grade | 4 accounts returned no post-quantum findings and the run said so |
+
+Not covered by this run:
+
+- **Private CA, load balancer, API Gateway, Transfer Family and Site-to-Site VPN
+  grading.** Those checks ran but found no resources to grade. Only unit tests
+  cover them.
+- **GovCloud**, including its FIPS endpoint setting: not exercised.
+- **Terraform.** Nothing was applied for this run.
+
 ## Offline tests and CI
 
 - `terraform/scanner/tests/` checks the [security model](SECURITY_MODEL.md) against the
@@ -126,11 +148,8 @@ Not covered by these runs:
   Claude's Edit tool on the hook, the settings and `scripts/check.sh` (a
   guardrail only; CI is the gate), and `REVIEW.md` guides code review.
 
-Latest results (v1.2.0 release, 2026-12-02): pytest 509 passed, `terraform test`
-9/9 and all three stacks validate, with Jev, Claude and SES stubbed and dummy AWS credentials.
-CI and the security scans (Checkov, Trivy, Gitleaks, zizmor, CodeQL) pass on the release PR.
-A live four-account scan with the same triage code passed end to end: the baseline came from
-the previous run on `main`, the new findings were ranked by Jev and advised by Claude, and the
-email was sent. The paths for unreadable reports and malformed baselines are covered by unit
-tests only. GovCloud is untested.
+Latest results (v1.3.0 release candidate, 2026-12-30): pytest 549 passed, `terraform test`
+9/9 and all three stacks validate, with AWS, Jev, Claude and SES stubbed and dummy AWS credentials.
+The post-quantum tests also pass with Prowler 5.45.0 installed. The live run is described above.
+The paths for unreadable reports and malformed baselines are covered by unit tests only.
 Details: [RELEASE_CHECKLIST.md](../RELEASE_CHECKLIST.md).
