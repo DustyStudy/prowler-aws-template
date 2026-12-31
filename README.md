@@ -104,7 +104,7 @@ Each account's job summary shows its failed findings by severity, and the full r
 - **See what changed, not the whole list again.** Turn on [email](docs/EMAIL_AND_TRIAGE.md) and each scan is compared with the last one, with new findings listed on their own.
 - **Start with the finding that matters most.** Add a Jev key to rank new checks by how directly an attacker could use them, and a Claude key to get a verdict, a reason and a suggested fix for the top 10. Both are optional.
 - **Get compliance evidence from the same scan.** Prowler writes per-framework CSVs, including CIS, NIST and SOC 2.
-- **Find cryptography that is not ready for post-quantum.** Seven [custom checks](docs/PQC_CHECKS.md) grade KMS, ACM, Private CA, load balancers, CloudFront, API Gateway and Transfer Family against NSA advisory PP-26-4956.
+- **Find cryptography that is not ready for post-quantum.** Eight [custom checks](docs/PQC_CHECKS.md) grade KMS, ACM, Private CA, load balancers, CloudFront, API Gateway, Transfer Family and Site-to-Site VPN against NSA advisory PP-26-4956.
 
 ## How it works
 

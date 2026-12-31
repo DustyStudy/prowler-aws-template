@@ -10,8 +10,9 @@ the release you started from to see what changed.
 ## [Unreleased]
 
 The first scan after updating reports a new FAIL for every classical key,
-certificate and TLS policy in scope (RSA 2048 ACM certificates, most load
-balancer listeners), so expect a long list of new findings in the first email.
+certificate, TLS policy and Site-to-Site VPN connection in scope (RSA 2048 ACM
+certificates, most load balancer listeners, VPN tunnels on AWS's default
+Diffie-Hellman groups), so expect a long list of new findings in the first email.
 Mute the ones you accept with `config/mutelist.yaml`.
 
 ### Added
@@ -25,6 +26,14 @@ Mute the ones you accept with `config/mutelist.yaml`.
   (RSA 3072+, P-384+, TLS 1.3 only) fails at medium as an interim step. Weaker
   keys and policies fail at high. The grading tables are in
   `checks/pqc_grading.py`.
+- `vpc_vpn_connection_pqc_readiness` grades each Site-to-Site VPN connection by
+  the weakest Diffie-Hellman group either tunnel accepts in IKE phase 1 or 2.
+  Groups 2, 5, 14, 19 and 22-24 fail at high, and so does a tunnel with no group
+  list, because AWS's default accepts them; 15-18, 20 and 21 fail at medium. The
+  2026-12-30 [joint US government statement](https://www.cisa.gov/news-events/news/usg-follow-joint-statement-post-quantum-cryptography)
+  asks for groups 22, 23 and 24 to be mitigated immediately. The check does not
+  read ML-KEM additional key exchange rounds and never passes a connection. No
+  new IAM permissions.
 - The scan job runs these checks in a second Prowler pass per account
   (`prowler-pqc-<account>.*` in S3) and adds their findings to the main OCSF
   report, so the job summary, triage and email include them. No new IAM
