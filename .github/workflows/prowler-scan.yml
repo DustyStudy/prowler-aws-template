@@ -218,11 +218,14 @@ jobs:
             "${extra[@]}"
           main="output/prowler-${ACCOUNT_ID}.ocsf.json"
           pqc="output/prowler-pqc-${ACCOUNT_ID}.ocsf.json"
-          if [[ -f "$main" && -f "$pqc" ]]; then
+          if [[ -s "$main" && -s "$pqc" ]]; then
             # Temp file outside output/ so a failed merge leaves nothing for the S3 upload.
             jq -s 'add' "$main" "$pqc" > "$RUNNER_TEMP/merged.ocsf.json"
             mv "$RUNNER_TEMP/merged.ocsf.json" "$main"
             rm "$pqc" # its findings are in the main file now; keeping both would double-count them
+          else
+            # Prowler writes no report when the checks match nothing in the account, so this is normal there.
+            echo "::notice::No PQC findings were added for ${ACCOUNT_ID}: the PQC or main OCSF report is missing or empty"
           fi
 
       - name: Upload reports to S3
