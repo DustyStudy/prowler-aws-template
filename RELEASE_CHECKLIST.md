@@ -15,8 +15,8 @@ Status: PASS, OPEN (still to run), BLOCKED (needs the owner).
 | 4 | Independent security review of `v1.2.0..main`: no unresolved high or critical | PASS | One Codex review: 3 findings, see [Review](#review) |
 | 5 | VPN Diffie-Hellman grades match the advisory | PASS | Read against PP-26-4956 Table II (3072-bit MODP or more, P-384) and section 1 (P-521) |
 | 6 | Live scan passes on the release candidate | PASS | 2026-12-30, private copy, manual run: 7/7 accounts, triage and email succeeded. See [docs/PROOF.md](docs/PROOF.md#v130-release-candidate-2026-12-30) |
-| 7 | CI and Security Scan pass on the release PR head | OPEN | See the PR's checks |
-| 8 | Release cut: tag `v1.3.0`, GitHub release | BLOCKED | Owner's approval |
+| 7 | CI and Security Scan pass on the release PR head | PASS | 12/12 on PR #67 at `0605b1e` |
+| 8 | Release cut: tag `v1.3.0`, GitHub release | PASS | Owner approved 2026-12-30. PR #67 squash-merged as `4bd85a6`; CI, Security Scan, CodeQL and Scorecard passed on it; tag and GitHub release published |
 | 9 | GovCloud partition | OPEN (not a release commitment) | Documented as untested |
 
 ## Decisions
