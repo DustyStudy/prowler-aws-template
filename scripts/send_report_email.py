@@ -5,7 +5,7 @@ Usage: send_report_email.py <reports_dir>
   prowler-<account>.ocsf.json and prowler-<account>.html.
 
 Env: REPORT_EMAIL, REPORT_FROM_EMAIL (optional, defaults to REPORT_EMAIL), ACCOUNTS (JSON list), ACCOUNT_NAMES (JSON object id -> name),
-     SCAN_RESULT, RUN_DATE, RUN_URL, REPORTS_BUCKET,
+     SCAN_RESULT (optional), RUN_DATE, RUN_URL, REPORTS_BUCKET,
      TRIAGE_FILE (optional, defaults to triage/triage.json),
      TRIAGE_RESULT (optional, the triage job's result). The "new since the last scan" section is left out when the
      file is missing and TRIAGE_RESULT is not set; a missing file with TRIAGE_RESULT set, or a file that cannot be
@@ -127,6 +127,7 @@ def main() -> None:
     run_date = os.environ["RUN_DATE"]
     run_url = os.environ["RUN_URL"]
     bucket = os.environ["REPORTS_BUCKET"]
+    scan_result = os.environ.get("SCAN_RESULT") or ""  # unset in a manual or local run
 
     rows, details, attachments, totals = [], [], [], Counter()
     for acct in accounts:
@@ -186,7 +187,7 @@ def main() -> None:
 
     header = "".join(f"<th style='text-align:right'>{s}</th>" for s in SEVERITIES)
     body = f"""<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222">
-<p>Prowler scan for <b>{run_date}</b> ({html.escape(os.environ.get('SCAN_RESULT', ''))}).
+<p>Prowler scan for <b>{run_date}</b> ({html.escape(scan_result or 'scan result not given')}).
 Counts are failed findings, excluding muted ones.</p>
 <table cellpadding="6" style="border-collapse:collapse;border:1px solid #ddd">
 <tr style="background:#f4f4f4"><th style="text-align:left">Account</th>{header}
@@ -202,8 +203,8 @@ Run log: <a href="{run_url}">{run_url}</a></p>
 
     crit_high = totals["Critical"] + totals["High"]
     subject = f"Prowler {run_date}: {totals['Critical']} critical, {totals['High']} high across {len(accounts)} accounts"
-    if os.environ.get("SCAN_RESULT") not in ("success", ""):
-        subject += f" ({os.environ['SCAN_RESULT']})"
+    if scan_result not in ("success", ""):
+        subject += f" ({scan_result})"
     if triage_missing:
         subject += " (triage missing)"
 
