@@ -5,7 +5,7 @@ Usage: send_report_email.py <reports_dir>
   prowler-<account>.ocsf.json and prowler-<account>.html.
 
 Env: REPORT_EMAIL, REPORT_FROM_EMAIL (optional, defaults to REPORT_EMAIL), ACCOUNTS (JSON list), ACCOUNT_NAMES (JSON object id -> name),
-     SCAN_RESULT, RUN_DATE, RUN_URL, REPORTS_BUCKET,
+     SCAN_RESULT (optional), RUN_DATE, RUN_URL, REPORTS_BUCKET,
      TRIAGE_FILE (optional, defaults to triage/triage.json),
      TRIAGE_RESULT (optional, the triage job's result). The "new since the last scan" section is left out when the
      file is missing and TRIAGE_RESULT is not set; a missing file with TRIAGE_RESULT set, or a file that cannot be
