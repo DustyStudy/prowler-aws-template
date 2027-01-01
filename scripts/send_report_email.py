@@ -127,6 +127,7 @@ def main() -> None:
     run_date = os.environ["RUN_DATE"]
     run_url = os.environ["RUN_URL"]
     bucket = os.environ["REPORTS_BUCKET"]
+    scan_result = os.environ.get("SCAN_RESULT") or ""  # unset in a manual or local run
 
     rows, details, attachments, totals = [], [], [], Counter()
     for acct in accounts:
@@ -186,7 +187,7 @@ def main() -> None:
 
     header = "".join(f"<th style='text-align:right'>{s}</th>" for s in SEVERITIES)
     body = f"""<html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222">
-<p>Prowler scan for <b>{run_date}</b> ({html.escape(os.environ.get('SCAN_RESULT', ''))}).
+<p>Prowler scan for <b>{run_date}</b> ({html.escape(scan_result or 'scan result not given')}).
 Counts are failed findings, excluding muted ones.</p>
 <table cellpadding="6" style="border-collapse:collapse;border:1px solid #ddd">
 <tr style="background:#f4f4f4"><th style="text-align:left">Account</th>{header}
@@ -202,8 +203,8 @@ Run log: <a href="{run_url}">{run_url}</a></p>
 
     crit_high = totals["Critical"] + totals["High"]
     subject = f"Prowler {run_date}: {totals['Critical']} critical, {totals['High']} high across {len(accounts)} accounts"
-    if os.environ.get("SCAN_RESULT") not in ("success", ""):
-        subject += f" ({os.environ['SCAN_RESULT']})"
+    if scan_result not in ("success", ""):
+        subject += f" ({scan_result})"
     if triage_missing:
         subject += " (triage missing)"
 

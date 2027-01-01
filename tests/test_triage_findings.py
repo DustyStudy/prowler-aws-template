@@ -1091,15 +1091,20 @@ def test_a_missing_or_invalid_config_means_no_context_and_the_report_still_goes_
     assert (group["check"], group["count"], group["planned"]) == (KMS, 1, None)
 
 
-def test_risky_stays_fast_on_a_long_fix():
-    start = time.monotonic()
+def _risky_cpu_seconds(repeats):
+    start = time.process_time()  # CPU time, so other work on the machine counts less
     for part in ("revoke 0.0.0.0/0; ", '{"Principal": "*", ', '{"Principal": ["a", ', '"Effect": "Deny", ',
                  "aws sns set-topic-attributes ", "update-detector ", "--operation-type add ",
                  "--group-names all ", "Add=[{", "acl " + " " * 10):
-        tf.risky(part * 20_000)
-    tf.risky("aws iam list-roles " + "--cidr 0.0.0.0/0 " * 20_000 + "x")
-    tf.risky("aws " + "--a b " * 20_000 + "iam list-roles 0.0.0.0/0")
-    assert time.monotonic() - start < 5  # the per-hit rescan this replaced took minutes
+        tf.risky(part * repeats)
+    tf.risky("aws iam list-roles " + "--cidr 0.0.0.0/0 " * repeats + "x")
+    tf.risky("aws " + "--a b " * repeats + "iam list-roles 0.0.0.0/0")
+    return time.process_time() - start
+
+
+def test_risky_stays_linear_on_a_long_fix():
+    # Four times the text takes about 4 times as long. Rescanning the text on every hit would take about 16 times.
+    assert _risky_cpu_seconds(20_000) < 10 * _risky_cpu_seconds(5_000)
 
 
 # Release review regressions (v1.2.0).

@@ -61,7 +61,10 @@ def run_script(tmp_path, monkeypatch):
         monkeypatch.setenv("REPORT_EMAIL", "security@example.com")
         monkeypatch.setenv("ACCOUNTS", json.dumps(accounts))
         monkeypatch.setenv("ACCOUNT_NAMES", json.dumps(names or {}))
-        monkeypatch.setenv("SCAN_RESULT", scan_result)
+        if scan_result is None:
+            monkeypatch.delenv("SCAN_RESULT", raising=False)
+        else:
+            monkeypatch.setenv("SCAN_RESULT", scan_result)
         monkeypatch.setenv("RUN_DATE", "2026-09-27")
         monkeypatch.setenv("RUN_URL", "https://github.com/example/prowler-aws/actions/runs/1")
         monkeypatch.setenv("REPORTS_BUCKET", "prowler-reports-111111111111")
@@ -97,6 +100,15 @@ def test_single_account_run_finds_flat_reports(tmp_path, run_script):
 
     assert "Scan failed" not in _html_body(msg)
     assert [p.get_filename() for p in msg.walk() if p.get_filename()] == ["prowler-dev-111111111111-2026-09-27.html"]
+
+
+def test_email_goes_out_without_a_scan_result(tmp_path, run_script):
+    _write_account(tmp_path / "reports", "111111111111", [_finding("FAIL", "High")])
+
+    msg = run_script(["111111111111"], scan_result=None)
+
+    assert msg["Subject"] == "Prowler 2026-09-27: 0 critical, 1 high across 1 accounts"
+    assert "scan result not given" in _html_body(msg)
 
 
 def test_missing_report_is_called_out(tmp_path, run_script):

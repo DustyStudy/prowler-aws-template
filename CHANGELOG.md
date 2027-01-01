@@ -9,6 +9,10 @@ the release you started from to see what changed.
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/send_report_email.py` runs when `SCAN_RESULT` is not set, as in a local `DRY_RUN`.
+
 ## [1.3.0] - 2026-12-30
 
 The first scan after updating reports a new FAIL for every classical key,
