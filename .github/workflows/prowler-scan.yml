@@ -54,7 +54,7 @@ jobs:
       # (already FIPS in GovCloud), s3-fips.us-gov-west-1.amazonaws.com and
       # email-fips.us-gov-west-1.amazonaws.com, plus Prowler's standard endpoints.
       - name: Harden runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -66,7 +66,7 @@ jobs:
       - name: Assume runner role
         env:
           AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -74,7 +74,7 @@ jobs:
       - name: Assume management ProwlerScan role (can list org accounts)
         env:
           AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:${{ env.AWS_PARTITION }}:iam::${{ vars.MANAGEMENT_ACCOUNT_ID }}:role/${{ env.SCAN_ROLE_NAME }}
           role-chaining: true
@@ -123,7 +123,7 @@ jobs:
       REPORTS_BUCKET: ${{ vars.REPORTS_BUCKET }}
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -154,7 +154,7 @@ jobs:
       - name: Assume runner role
         env:
           AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
           role-duration-seconds: 14400
@@ -292,7 +292,7 @@ jobs:
       contents: read
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -378,7 +378,7 @@ jobs:
       contents: read
     steps:
       - name: Harden runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -406,7 +406,7 @@ jobs:
       - name: Assume runner role
         env:
           AWS_USE_FIPS_ENDPOINT: ${{ vars.AWS_PARTITION == 'aws-us-gov' && 'true' || 'false' }}
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ env.RUNNER_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
